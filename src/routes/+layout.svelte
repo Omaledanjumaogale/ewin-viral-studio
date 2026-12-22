@@ -71,8 +71,8 @@
 	</div>
 
 	{#if sidebarOpen}
-		<div class="lg:hidden fixed inset-0 z-30 bg-black/60" onclick={() => (sidebarOpen = false)}>
-			<div class="w-64 h-full bg-[#07110C] border-r border-[var(--color-line)] p-4" onclick={(e) => e.stopPropagation()}>
+		<div class="lg:hidden fixed inset-0 z-30 bg-black/60" role="presentation" onclick={() => (sidebarOpen = false)} onkeydown={(e) => { if (e.key === 'Escape') sidebarOpen = false; }}>
+			<div class="w-64 h-full bg-[#07110C] border-r border-[var(--color-line)] p-4" role="presentation" onclick={(e) => e.stopPropagation()}>
 				<nav class="space-y-1">
 					{#each nav as item}
 						<a href={item.href} class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-[var(--color-muted)] hover:text-[#EAF5EE] hover:bg-white/5" onclick={() => (sidebarOpen = false)}>
