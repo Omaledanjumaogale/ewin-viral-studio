@@ -1,0 +1,78 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-ewin-deep: #073B25;
+  --color-ewin-green: #0B8F45;
+  --color-ewin-bright: #36D65C;
+  --color-ewin-orange: #F59A23;
+  --color-ink: #07110C;
+  --color-ink-2: #0B1A12;
+  --color-panel: #0F2418;
+  --color-panel-2: #142D1F;
+  --color-muted: #A7B2AA;
+  --color-line: rgba(54, 214, 92, 0.18);
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html, body {
+  background: radial-gradient(1200px 800px at 20% -10%, #0d2a1a 0%, #07110C 60%);
+  color: #EAF5EE;
+}
+
+body {
+  font-family: var(--font-sans);
+  min-height: 100vh;
+}
+
+.glass {
+  background: linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.02));
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(54,214,92,0.16);
+}
+
+.glass-strong {
+  background: linear-gradient(180deg, rgba(11,143,69,0.18), rgba(7,59,37,0.25));
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(54,214,92,0.28);
+}
+
+.neon {
+  box-shadow: 0 0 0 1px rgba(54,214,92,0.35), 0 0 24px rgba(54,214,92,0.18);
+}
+
+.text-gradient {
+  background: linear-gradient(90deg, #36D65C, #F59A23);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.perspective-card {
+  transform-style: preserve-3d;
+  transition: transform 300ms ease, box-shadow 300ms ease;
+}
+.perspective-card:hover {
+  transform: rotateX(4deg) rotateY(-4deg) translateZ(6px);
+  box-shadow: 0 20px 60px rgba(54,214,92,0.18);
+}
+
+@keyframes floaty {
+  0%,100% { transform: translateY(0px); }
+  50% { transform: translateY(-8px); }
+}
+.floaty { animation: floaty 6s ease-in-out infinite; }
+
+@keyframes pulse-glow {
+  0%,100% { opacity: 0.6; }
+  50% { opacity: 1; }
+}
+.pulse-glow { animation: pulse-glow 3s ease-in-out infinite; }
+
+.scrollbar-thin::-webkit-scrollbar { width: 8px; height: 8px; }
+.scrollbar-thin::-webkit-scrollbar-thumb { background: rgba(54,214,92,0.25); border-radius: 4px; }
+.scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
