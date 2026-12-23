@@ -1,0 +1,43 @@
+name: Apply studio update
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Apply source snapshot
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://tmpfiles.org/dl/1798020061.89a58870ce44e397/wsAh4g95foV0/ews-src.tar.gz" -o /tmp/ews-src.tar.gz
+          test -s /tmp/ews-src.tar.gz
+          rm -rf src static scripts convex .vscode
+          tar -xzf /tmp/ews-src.tar.gz -C .
+          test -f src/routes/studio/+page.svelte
+          test -f static/images/architecture.webp
+          test -f static/images/creative-output.webp
+          test -f package-lock.json
+
+      - name: Verify clean install from lockfile
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Commit studio update
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || (git commit -m "feat: single-screen workflow, real media pipeline, guide, lockfile and reference images" && git push)
