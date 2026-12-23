@@ -3,7 +3,9 @@
 declare global {
 	namespace App {
 		// interface Error {}
-		// interface Locals {}
+		interface Locals {
+			admin: { email: string; role: string } | null;
+		}
 		// interface PageData {}
 		// interface PageState {}
 		// interface Platform {}
