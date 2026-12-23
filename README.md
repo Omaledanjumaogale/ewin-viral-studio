@@ -1,39 +1,55 @@
 # E-WIN Viral Studio
 
-A skills-driven, model-agnostic content operating system built with SvelteKit, Tailwind CSS, Convex (optional) and Cloudflare Workers.
+A skills-driven, rights-aware content production workspace built with SvelteKit, Tailwind CSS, Cloudflare Workers and optional Convex.
 
-One brief becomes a complete, multi-format, multi-angle campaign with traceable sources, repeatable workflows and human control over consequential actions.
+One brief or source becomes a downloadable package: WebM videos, PNG posters, SRT/VTT captions, a Markdown copy pack and a full ZIP with manifest.
 
-## Features
+## What is in the app
 
-- **Command Centre** — 3D hero, live KPIs, brief form that creates a real campaign and opens it.
-- **Campaigns** — status filters, stage actions (start, review, approve, export), campaign workspace with research angles, rights-gate status, hooks, assets and ZIP export.
-- **Source Library** — add URLs, register uploads, manage rights status; only `cleared` sources pass the rights gate.
-- **Hook Laboratory** — heuristic hook scoring with dimension breakdown, add candidates and re-run detection.
-- **Creative Studio** — visual template families, brand presence levels, editable overlay layers, aspect-ratio preview and render-to-library.
-- **Asset Library** — select assets, approve/revoke, and export a campaign ZIP (`manifest.json`, rights summary, source attributions, summaries).
-- **Publishing** — connect platforms, schedule approved assets, human approval queue for unapproved assets.
-- **Analytics** — derived from live application state (assets by QC status, pipeline activity, rights distribution, cost estimate).
-- **Skills & Pipelines** — skill catalogue and runnable pipelines with checkpoint progress and completion tracking.
-- **Administration Console** — protected by super admin login. Manage users and roles, organizations, brand profiles, quotas, governance policies and the audit log.
+- **Landing page (`/`)** — hero, pipeline overview, visual reference images, product sections and FAQs.
+- **How-to guide (`/guide`)** — step-by-step instructions for every dashboard section, every dropdown option, example inputs, admin, deploy and troubleshooting.
+- **Production workflow (`/studio`)** — one dashboard, six linked sections:
+  1. **Source library** — upload real video/audio/image/transcript files (metadata, poster frame, waveform peaks and text are read in the browser) or add permitted links. Set rights status and tick the sources to use.
+  2. **Production settings** — brief, objective, pipeline, franchise, audience, brand, visual family, brand presence, ratio, duration, variants, hooks, CTA, destination, autonomy, captions, brand identifier, auto-approve and auto-publish. Every section has an inline toolkit explaining its options with examples.
+  3. **Run pipeline** — one click runs a real sequence: validate, rights gate, load sources, research angles, generate and score hooks, build the campaign matrix, render PNG posters and record WebM videos with canvas + MediaRecorder, write SRT/VTT/copy files, run quality checks and package outputs. Live step status, progress and log.
+  4. **Outputs & download** — previews of real files, approve/revoke, single-file download, complete ZIP export, and a hook lab for scoring candidates.
+  5. **Publish & schedule** — platform toggles, approval queue and downloadable publish kits.
+  6. **Insights & skills** — live counts, quality-status chart, rights distribution, skill invocations and run history.
+- **Administration console (`/admin`)** — protected by super admin sign-in. Users and roles, organizations, brands, quotas and policies, audit log.
+- Legacy routes (`/campaigns`, `/sources`, `/hooks`, `/assets`, `/publishing`, `/analytics`, `/skills`) redirect to the matching section of `/studio`.
 
-All work, rights changes, renders, exports and admin actions are recorded in an audit trail. Demo data persists in `localStorage`; use **Administration → Overview → Reset demo data** to restore seeds.
+Sample records ship with the app so the flow can be tried immediately. The first real source replaces sample sources and hooks automatically; the first real run replaces sample assets and campaigns. "Remove sample records" in section 01 and "Reset sample data" in Administration are also available.
+
+## Real processing and current limits
+
+- Uploaded files and rendered outputs are stored as Blobs in IndexedDB on this device. Workspace state is in `localStorage`.
+- Rendering is real: posters are drawn on an HTML canvas and saved as PNG; videos are captured from the canvas with `MediaRecorder` (WebM, or MP4 where supported). If a browser cannot record video, the run note says so and posters, captions and copy are still produced.
+- Hook scoring, keyword extraction and research angles use a local deterministic analysis engine (not an external model). Convex or a model provider can be connected later.
+- Publishing prepares and tracks a queue and publish kits. Direct posting needs each platform's API credentials and OAuth approval.
+- Admin users, organizations, brands and policies live in browser state. Auth is a single super admin account.
 
 ## Super admin access
 
-Open `/admin`. You are redirected to `/admin/login` when signed out.
+Open `/admin`. When signed out you are redirected to `/admin/login`.
 
 - Email: `Omaledanjumaogale@gmail.com`
-- Password: the super admin password configured for this deployment.
+- Password: the super admin password configured for this deployment (not stored in the repository).
 
-The password is not stored in the repository. Only a PBKDF2-SHA256 hash (100,000 iterations, random salt) is stored in `src/lib/server/auth.ts`. Sessions use an HMAC-signed, HTTP-only, SameSite=Lax cookie valid for 8 hours. Server-side checks live in `src/hooks.server.ts`. Failed logins return HTTP 400; the protected area returns 303 to the login page without a valid cookie.
+The server stores only a PBKDF2-SHA256 hash of the password (100,000 iterations, random salt). Sessions are signed with HMAC-SHA256 and stored in an HTTP-only, SameSite=Lax cookie for 8 hours.
 
-> This is a demo-grade auth layer. For production, connect E-WIN Central Hub identity or a managed auth provider and set a secret from the platform environment.
+### Session signing secret
+
+The signing key is **not** in the code. It is read at runtime from the environment variable `ADMIN_SESSION_SECRET` through `src/env.ts` and `$app/env/private`.
+
+- **Cloudflare (production):** add a Worker **Secret** named `ADMIN_SESSION_SECRET` with 32+ random characters. Dashboard: Worker → Settings → Variables and Secrets → Add → Secret. CLI: `npx wrangler secret put ADMIN_SESSION_SECRET`.
+- **Local development:** set `ADMIN_SESSION_SECRET` in `.env` (copy `.env.example`).
+
+If the secret is missing or shorter than 16 characters, sign-in returns a clear setup error and existing sessions are rejected.
 
 ## Development
 
 ```sh
-npm install
+npm ci
 npm run dev -- --host 0.0.0.0 --port 3000
 ```
 
@@ -54,21 +70,23 @@ The project uses `@sveltejs/adapter-cloudflare@^9.1.0`, which writes Wrangler-co
 - `.svelte-kit/cloudflare/client` (static assets)
 - `.wrangler/deploy/config.json` (Wrangler redirect config)
 
-The existing Cloudflare Workers Builds command `npx wrangler deploy` works without a hand-written config change. `build` command: `npm run build`. `deploy` command: `npx wrangler deploy`.
+Cloudflare Workers Builds keeps its existing commands: build `npm run build`, deploy `npx wrangler deploy`. No dashboard change is required.
 
-Do not use `@sveltejs/adapter-cloudflare@10+` with `wrangler deploy`: v10 writes Cloudflare CLI (`cf`) output to `.cloudflare/output`, which makes Wrangler refuse to deploy unless the deploy command is changed to `cf deploy`.
-
-## Convex
-
-Convex is optional. Set `VITE_CONVEX_URL` in `.env` to connect the client. The schema and functions live in `convex/` (`schema.ts`, `campaigns.ts`). Without a URL, the app runs on local mock state.
+Do not switch to `@sveltejs/adapter-cloudflare@10+` while using `wrangler deploy`: v10 writes Cloudflare CLI (`cf`) output to `.cloudflare/output`, and Wrangler refuses to deploy it.
 
 ## Environment
 
-`.env.example` lists the optional variables. No secret is required to run or deploy the demo.
+`.env.example` lists the variables:
 
-## Known limitations
+| Variable | Where to set it | Purpose |
+| --- | --- | --- |
+| `ADMIN_SESSION_SECRET` | Cloudflare Worker secret / local `.env` | Signs admin session cookies. Required for admin sign-in. |
+| `VITE_CONVEX_URL` | Cloudflare build variables / local `.env` | Optional Convex deployment URL. |
 
-- Media processing, model gateway calls and actual video rendering are deterministic simulations in this build; there is no FFmpeg worker or AI provider connected yet.
-- Admin data and campaign state are stored in the browser (`localStorage`); there is no server-side multi-tenant database in this deployment.
-- Auth is a single super admin account with a static signing key; move the secret to platform env and integrate real identity for production.
-- Convex functions are not deployed.
+## Reference images
+
+`static/images/architecture.webp` and `static/images/creative-output.webp` are optimised versions of the two visual references from the project zip. They are used on the landing page and the guide with descriptions.
+
+## Convex
+
+Convex is optional. Set `VITE_CONVEX_URL` to connect the client. The schema and functions live in `convex/` (`schema.ts`, `campaigns.ts`). Without a URL, the app runs on browser state.

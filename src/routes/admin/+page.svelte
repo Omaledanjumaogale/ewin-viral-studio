@@ -89,12 +89,13 @@
 			<h2 class="font-display font-semibold mb-3">Security posture</h2>
 			<ul class="space-y-2 text-sm">
 				<li class="flex justify-between"><span class="text-[var(--color-muted)]">Admin session protection</span><span class="text-[#36D65C]">HTTP-only signed cookie</span></li>
+				<li class="flex justify-between"><span class="text-[var(--color-muted)]">Session signing key</span><span class="text-[#36D65C]">Cloudflare secret ADMIN_SESSION_SECRET</span></li>
 				<li class="flex justify-between"><span class="text-[var(--color-muted)]">Password storage</span><span class="text-[#36D65C]">PBKDF2-SHA256 hash</span></li>
 				<li class="flex justify-between"><span class="text-[var(--color-muted)]">Unknown rights media</span><span class="text-[#36D65C]">{store.policies.blockUnknownRights ? 'Blocked' : 'Allowed'}</span></li>
 				<li class="flex justify-between"><span class="text-[var(--color-muted)]">External publishing</span><span class="text-[var(--color-muted)]">{store.policies.externalPublishing ? 'Authorized' : 'Approval required'}</span></li>
 				<li class="flex justify-between"><span class="text-[var(--color-muted)]">Data retention</span><span>{store.policies.retentionDays} days</span></li>
 			</ul>
-			<button onclick={() => resetDemoData()} class="mt-4 px-4 py-2 rounded-lg glass text-xs hover:bg-white/5">Reset demo data</button>
+			<button onclick={() => resetDemoData()} class="mt-4 px-4 py-2 rounded-lg glass text-xs hover:bg-white/5">Reset sample data</button>
 		</div>
 	</div>
 
@@ -170,7 +171,7 @@
 	<div class="grid lg:grid-cols-3 gap-6">
 		<div class="lg:col-span-2 grid sm:grid-cols-2 gap-3">
 			{#each store.brands as b}
-				<div class="glass rounded-2xl p-5"><div class="font-display font-semibold">{b}</div><div class="text-xs text-[var(--color-muted)] mt-1">Brand tokens configurable · templates linked</div></div>
+				<div class="glass rounded-2xl p-5"><div class="font-display font-semibold">{b}</div><div class="text-xs text-[var(--color-muted)] mt-1">Available in the workflow as Production settings → Brand profile</div></div>
 			{/each}
 		</div>
 		<form class="glass rounded-2xl p-5 space-y-3 h-fit" onsubmit={submitBrand}>

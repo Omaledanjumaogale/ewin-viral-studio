@@ -1,3 +1,5 @@
+import { ADMIN_SESSION_SECRET } from '$app/env/private';
+
 export const SESSION_COOKIE = 'ewin_admin_session';
 export const SUPER_ADMIN_EMAIL = 'omaledanjumaogale@gmail.com';
 
@@ -42,10 +44,16 @@ function constantTimeEqual(a: string, b: string) {
 	return diff === 0;
 }
 
-const SESSION_SECRET = 'ewin-viral-studio-session-signing-key-v1';
+/**
+ * The signing key comes from the Cloudflare secret `ADMIN_SESSION_SECRET`
+ * (or the local `.env` file during development). No key is stored in the repository.
+ */
+export function isAdminAuthConfigured() {
+	return typeof ADMIN_SESSION_SECRET === 'string' && ADMIN_SESSION_SECRET.length >= 16;
+}
 
 function sessionSecret() {
-	return SESSION_SECRET;
+	return isAdminAuthConfigured() ? ADMIN_SESSION_SECRET! : null;
 }
 
 export async function verifyCredentials(email: string, password: string) {
@@ -61,12 +69,16 @@ export async function verifyCredentials(email: string, password: string) {
 }
 
 async function hmacKey() {
-	return crypto.subtle.importKey('raw', encoder.encode(sessionSecret()), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+	const secret = sessionSecret();
+	if (!secret) return null;
+	return crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
 }
 
 export async function createSessionToken(email: string) {
+	const key = await hmacKey();
+	if (!key) throw new Error('ADMIN_SESSION_SECRET is not configured.');
 	const payload = toBase64Url(encoder.encode(JSON.stringify({ email, role: 'super_admin', exp: Date.now() + SESSION_TTL_MS })));
-	const sig = await crypto.subtle.sign('HMAC', await hmacKey(), encoder.encode(payload));
+	const sig = await crypto.subtle.sign('HMAC', key, encoder.encode(payload));
 	return `${payload}.${toBase64Url(new Uint8Array(sig))}`;
 }
 
@@ -75,7 +87,9 @@ export async function verifySessionToken(token: string | undefined) {
 	const [payload, sig] = token.split('.');
 	if (!payload || !sig) return null;
 	try {
-		const valid = await crypto.subtle.verify('HMAC', await hmacKey(), fromBase64Url(sig), encoder.encode(payload));
+		const key = await hmacKey();
+		if (!key) return null;
+		const valid = await crypto.subtle.verify('HMAC', key, fromBase64Url(sig), encoder.encode(payload));
 		if (!valid) return null;
 		const decoded = JSON.parse(new TextDecoder().decode(fromBase64Url(payload))) as { email?: string; role?: string; exp?: number };
 		if (!decoded.email || !decoded.exp || decoded.exp < Date.now()) return null;

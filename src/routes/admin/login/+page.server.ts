@@ -1,6 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { dev } from '$app/env';
-import { createSessionToken, SESSION_COOKIE, verifyCredentials } from '#lib/server/auth';
+import { createSessionToken, isAdminAuthConfigured, SESSION_COOKIE, verifyCredentials } from '#lib/server/auth';
 
 export const actions = {
 	default: async ({ request, cookies, url }) => {
@@ -13,6 +13,12 @@ export const actions = {
 		const ok = await verifyCredentials(email, password);
 		if (!ok) {
 			return fail(400, { error: 'Invalid email or password.', email });
+		}
+		if (!isAdminAuthConfigured()) {
+			return fail(503, {
+				error: 'Admin sign-in is not configured. Add ADMIN_SESSION_SECRET as a Cloudflare Worker secret (or in .env locally) and try again.',
+				email
+			});
 		}
 		const token = await createSessionToken(email.toLowerCase());
 		cookies.set(SESSION_COOKIE, token, {

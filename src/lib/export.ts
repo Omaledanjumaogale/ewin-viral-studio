@@ -1,38 +1,66 @@
 import { store } from './state.svelte';
+import { getBlob, downloadBlob } from './media';
 
-/** Build and download a campaign ZIP package containing manifest and supporting files. */
+/** Build and download a real campaign ZIP package with media files, manifest, rights and sources. */
 export async function exportCampaignZip(campaignId?: string, selectedAssetIds?: string[]) {
 	const { default: JSZip } = await import('jszip');
 	const zip = new JSZip();
 	const campaign = store.campaigns.find((c) => c.id === campaignId) ?? store.campaigns[0];
-	const selected = selectedAssetIds?.length
+
+	let selected = selectedAssetIds?.length
 		? store.assets.filter((a) => selectedAssetIds.includes(a.id))
-		: store.assets;
-	const slug = (campaign?.name ?? 'campaign').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+		: campaignId
+			? store.assets.filter((a) => a.campaignId === campaignId && a.status !== 'rejected')
+			: store.assets.filter((a) => a.status !== 'rejected');
+	if (!selected.length) selected = store.assets.filter((a) => a.status !== 'rejected');
+
+	const slug = (campaign?.name ?? 'campaign').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'ewin-campaign';
 	const root = zip.folder(slug) ?? zip;
+	const missing: string[] = [];
+	const included: { id: string; name: string; type: string; format: string; status: string; bytes: number }[] = [];
+
+	for (const asset of selected) {
+		const blob = await getBlob(asset.id);
+		const fileName = asset.downloadName || asset.name;
+		if (blob) {
+			root.file(fileName, blob);
+			included.push({ id: asset.id, name: fileName, type: asset.type, format: asset.format, status: asset.status, bytes: blob.size });
+		} else {
+			missing.push(asset.name);
+		}
+	}
 
 	const manifest = {
 		generatedAt: new Date().toISOString(),
 		application: 'E-WIN Viral Studio',
 		campaign: campaign ?? null,
+		files: included,
 		assets: selected.map((a) => ({
 			id: a.id,
 			name: a.name,
+			downloadName: a.downloadName ?? a.name,
 			type: a.type,
 			format: a.format,
 			status: a.status,
 			duration: a.duration ?? null,
-			rightsStatus: a.status === 'approved' ? 'cleared_for_export' : 'pending_review'
+			hook: a.hook ?? null,
+			rightsStatus: a.status === 'approved' ? 'cleared_for_export' : 'pending_review',
+			sourceIds: a.sourceIds ?? []
 		})),
+		missingFiles: missing,
 		sources: store.sources.map((s) => ({
 			id: s.id,
 			title: s.title,
 			type: s.type,
 			platform: s.platform,
-			rights: s.rights
+			rights: s.rights,
+			kind: s.kind ?? null,
+			transcript: Boolean(s.transcriptText)
 		})),
 		skills: store.skills.map((s) => ({ id: s.id, version: s.version, status: s.status })),
-		pipelineVersions: store.pipelines.slice(0, 5).map((p) => ({ pipeline: p.pipeline, started: p.started, status: p.status })),
+		pipelineRun: store.run
+			? { id: store.run.id, pipeline: store.run.pipelineName, started: store.run.started, finished: store.run.finished, status: store.run.status }
+			: null,
 		rightsSummary: {
 			cleared: store.sources.filter((s) => s.rights === 'cleared').length,
 			pendingReview: store.sources.filter((s) => s.rights === 'pending_review').length,
@@ -41,7 +69,7 @@ export async function exportCampaignZip(campaignId?: string, selectedAssetIds?: 
 		},
 		qualityChecks: [
 			{ check: 'manifest_schema', status: 'pass' },
-			{ check: 'caption_timing', status: 'pass' },
+			{ check: 'media_files_present', status: missing.length ? 'review_required' : 'pass' },
 			{ check: 'rights_gate', status: selected.every((a) => a.status === 'approved') ? 'pass' : 'review_required' }
 		]
 	};
@@ -49,33 +77,31 @@ export async function exportCampaignZip(campaignId?: string, selectedAssetIds?: 
 
 	const manifestFolder = root.folder('campaign-manifest') ?? root;
 	manifestFolder.file('campaign.json', JSON.stringify(campaign ?? {}, null, 2));
-	manifestFolder.file('stages.md', '# Production stages\n\n- Brief validated\n- Research brief generated\n- Editorial angles drafted\n- Hooks scored\n- Assets rendered\n- Quality checks run\n- Human review requested\n');
+	const stages = (store.run?.steps ?? []).map((s) => `- ${s.status === 'done' ? '✓' : '○'} ${s.name}${s.detail ? ` — ${s.detail}` : ''}`).join('\n');
+	manifestFolder.file('stages.md', `# Production stages\n\n${stages || '- No production run recorded'}\n`);
 
 	const sourcesFolder = root.folder('source-attributions') ?? root;
 	sourcesFolder.file('sources.json', JSON.stringify(manifest.sources, null, 2));
 
 	const rightsFolder = root.folder('rights-summary') ?? root;
-	rightsFolder.file('rights-summary.txt', `Cleared: ${manifest.rightsSummary.cleared}\nPending review: ${manifest.rightsSummary.pendingReview}\nRestricted: ${manifest.rightsSummary.restricted}\n\n${manifest.rightsSummary.policy}\n`);
+	rightsFolder.file(
+		'rights-summary.txt',
+		`Cleared: ${manifest.rightsSummary.cleared}\nPending review: ${manifest.rightsSummary.pendingReview}\nRestricted: ${manifest.rightsSummary.restricted}\n\n${manifest.rightsSummary.policy}\n`
+	);
 
 	const assetsFolder = root.folder('asset-manifest') ?? root;
 	for (const a of selected) {
-		assetsFolder.file(`${a.name}.meta.json`, JSON.stringify(a, null, 2));
+		assetsFolder.file(`${(a.downloadName || a.name).replace(/[\\/]/g, '-')}.meta.json`, JSON.stringify(a, null, 2));
 	}
 
 	const summaryFolder = root.folder('campaign-summary') ?? root;
 	summaryFolder.file(
 		'summary.md',
-		`# ${campaign?.name ?? 'Campaign package'}\n\n${campaign?.brief ?? ''}\n\nStatus: ${campaign?.status ?? 'unknown'}\nFranchise: ${campaign?.franchise ?? 'n/a'}\nAudience: ${campaign?.audience ?? 'n/a'}\nAssets: ${selected.length}\n\nGenerated by E-WIN Viral Studio.\n`
+		`# ${campaign?.name ?? 'Campaign package'}\n\n${campaign?.brief ?? ''}\n\nStatus: ${campaign?.status ?? 'unknown'}\nFranchise: ${campaign?.franchise ?? 'n/a'}\nAudience: ${campaign?.audience ?? 'n/a'}\nAssets in package: ${included.length}\nMissing files: ${missing.length ? missing.join(', ') : 'none'}\n\nGenerated by E-WIN Viral Studio.\n`
 	);
 
 	const blob = await zip.generateAsync({ type: 'blob' });
-	const url = URL.createObjectURL(blob);
-	const a = document.createElement('a');
-	a.href = url;
-	a.download = `${slug || 'ewin-campaign'}-package.zip`;
-	document.body.appendChild(a);
-	a.click();
-	a.remove();
-	setTimeout(() => URL.revokeObjectURL(url), 2000);
-	return `${slug || 'ewin-campaign'}-package.zip`;
+	const filename = `${slug}-package.zip`;
+	downloadBlob(blob, filename);
+	return filename;
 }

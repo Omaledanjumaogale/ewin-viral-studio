@@ -5,9 +5,15 @@ import {
 	hooks as seedHooks,
 	skills as seedSkills,
 	assets as seedAssets,
-	franchises
+	franchises,
+	audiences,
+	objectives,
+	autonomyLevels,
+	ratioOptions,
+	durationOptions
 } from './data';
-import type { Campaign, Source, Hook, Skill, Asset } from './data';
+import type { Campaign, Source, Hook, Skill, Asset, BrandPresence } from './data';
+import { deleteBlob, clearBlobs } from './media';
 
 export type AuditEntry = { id: string; ts: string; action: string; detail: string };
 export type AdminUser = {
@@ -23,6 +29,7 @@ export type Platform = { id: string; name: string; connected: boolean };
 export type PublishPost = {
 	id: string;
 	asset: string;
+	assetId?: string;
 	platform: string;
 	when: string;
 	status: 'scheduled' | 'awaiting_approval' | 'published' | 'failed';
@@ -40,6 +47,58 @@ export type Policy = {
 	retentionDays: number;
 	externalPublishing: boolean;
 	trainingOptOut: boolean;
+};
+
+export type Preferences = {
+	title: string;
+	brief: string;
+	objective: string;
+	pipelineKey: 'auto' | 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G';
+	franchise: string;
+	audience: string;
+	brand: string;
+	visualFamily: string;
+	brandLevel: BrandPresence;
+	ratio: string;
+	durationSec: number;
+	variants: number;
+	hookCount: number;
+	captions: boolean;
+	brandsIdentifier: boolean;
+	cta: string;
+	destination: string;
+	autonomy: string;
+	autoApprove: boolean;
+	autoPublish: boolean;
+	selectedSourceIds: string[];
+};
+
+export type RunStep = {
+	key: string;
+	name: string;
+	status: 'pending' | 'running' | 'done' | 'failed' | 'skipped';
+	detail?: string;
+	startedAt?: number;
+	finishedAt?: number;
+};
+
+export type ProductionRun = {
+	id: string;
+	pipelineKey: string;
+	pipelineName: string;
+	status: 'running' | 'complete' | 'failed';
+	started: string;
+	finished?: string;
+	steps: RunStep[];
+	log: string[];
+	error?: string;
+	output?: {
+		campaignId: string;
+		title: string;
+		assetIds: string[];
+		packageName: string;
+		warnings: string[];
+	};
 };
 
 const KEY = 'ewin-viral-studio-v1';
@@ -73,70 +132,46 @@ export const overlayLayers = [
 	'Licence notice'
 ];
 
-export const pipelineSteps: Record<string, string[]> = {
-	'Topic → Campaign (A)': [
-		'Validate brief',
-		'Discover & rank sources',
-		'Rights check',
-		'Research brief & angles',
-		'Diverse hooks',
-		'Build campaign matrix',
-		'Generate assets',
-		'Quality checks',
-		'Request human review',
-		'Package outputs'
-	],
-	'URL → Finished assets (B)': [
-		'Validate URL & platform capability',
-		'Check rights declaration',
-		'Authorized ingestion',
-		'Probe media & extract audio',
-		'Transcribe with timestamps',
-		'Hook detection & scoring',
-		'Storyboard variants',
-		'Render & validate',
-		'Review, approve & export'
-	],
-	'Multi-source editorial (C)': [
-		'Collect authorized sources',
-		'Record rights & attribution',
-		'Transcribe independently',
-		'Cluster moments by theme',
-		'Draft narrative',
-		'Context-integrity check',
-		'Render & export'
-	],
-	'Batch creative variations (D)': [
-		'Receive approved brief',
-		'Define variation dimensions',
-		'Score originality & diversity',
-		'Produce assets in parallel',
-		'Per-asset and campaign QC',
-		'Package variants with manifest'
-	],
-	'Song / audio-to-content (E)': [
-		'Verify audio rights',
-		'Transcribe & summarize',
-		'Select moments',
-		'Compose visualizer / captions',
-		'Render & review'
-	],
-	'Film editorial (F)': [
-		'Verify film licence',
-		'Scene indexing & transcription',
-		'Editorial plan within licence limits',
-		'Render, QC & review'
-	],
-	'Asset repackaging (G)': [
-		'Select approved master',
-		'Generate aspect ratios',
-		'Create graphics, captions & copy',
-		'Validate derivatives & provenance',
-		'Package for export'
-	]
-};
+export const brandPresenceOptions: { value: BrandPresence; label: string }[] = [
+	{ value: 'subtle_editorial', label: 'Subtle editorial — story first, light branding' },
+	{ value: 'balanced_brand', label: 'Balanced brand — clear E-WIN presence' },
+	{ value: 'campaign_prominent', label: 'Campaign prominent — strong call to action' }
+];
 
 export const franchisesList = franchises;
+export const audiencesList = audiences;
+export const objectivesList = objectives;
+export const autonomyList = autonomyLevels;
+export const ratios = ratioOptions;
+export const durations = durationOptions;
+
+export const defaultPreferences: Preferences = {
+	title: '',
+	brief: 'Turn trending AI skills into short explainer videos for young professionals.',
+	objective: objectives[0],
+	pipelineKey: 'auto',
+	franchise: franchises[1],
+	audience: audiences[0],
+	brand: 'E-WIN (default)',
+	visualFamily: visualFamilies[0],
+	brandLevel: 'balanced_brand',
+	ratio: '9:16',
+	durationSec: 6,
+	variants: 2,
+	hookCount: 3,
+	captions: true,
+	brandsIdentifier: true,
+	cta: 'Learn more at ewinproject.org',
+	destination: 'E-WIN Opportunity Radar',
+	autonomy: autonomyLevels[1],
+	autoApprove: true,
+	autoPublish: false,
+	selectedSourceIds: []
+};
+
+function seedPreferences(): Preferences {
+	return { ...defaultPreferences, selectedSourceIds: seedSources.filter((s) => s.rights === 'cleared').map((s) => s.id) };
+}
 
 function stamp() {
 	return new Date().toISOString().replace('T', ' ').slice(0, 19);
@@ -152,6 +187,8 @@ export const store = $state({
 	hooks: [...seedHooks] as Hook[],
 	skills: [...seedSkills] as Skill[],
 	assets: [...seedAssets] as Asset[],
+	preferences: seedPreferences() as Preferences,
+	run: null as ProductionRun | null,
 	audit: [
 		{ id: 'e1', ts: '2026-12-22 10:14:00', action: 'asset.approved', detail: 'c1 / a1' },
 		{ id: 'e2', ts: '2026-12-22 09:51:00', action: 'rights.status_changed', detail: 's2 → pending_review' },
@@ -178,7 +215,7 @@ export const store = $state({
 	pipelines: [] as PipelineRun[],
 	studio: {
 		family: 'Cinematic documentary',
-		brandLevel: 'balanced_brand',
+		brandLevel: 'balanced_brand' as BrandPresence,
 		layers: Object.fromEntries(overlayLayers.map((l) => [l, true])) as Record<string, boolean>,
 		ratio: '9:16'
 	},
@@ -202,7 +239,28 @@ export function hydrate() {
 		if (!raw) return;
 		const saved = JSON.parse(raw);
 		for (const key of Object.keys(store) as (keyof typeof store)[]) {
+			if (key === 'preferences' || key === 'run' || key === 'studio') continue;
 			if (saved[key] !== undefined) (store as Record<string, unknown>)[key] = saved[key];
+		}
+		if (saved.preferences && typeof saved.preferences === 'object') {
+			store.preferences = { ...defaultPreferences, ...saved.preferences };
+			store.preferences.selectedSourceIds = Array.isArray(saved.preferences.selectedSourceIds)
+				? saved.preferences.selectedSourceIds.filter((id: string) => store.sources.some((s) => s.id === id))
+				: [];
+		}
+		if (saved.studio && typeof saved.studio === 'object') {
+			store.studio = { ...store.studio, ...saved.studio, layers: { ...store.studio.layers, ...(saved.studio.layers ?? {}) } };
+		}
+		if (saved.run && typeof saved.run === 'object') {
+			const run = saved.run as ProductionRun;
+			if (run.status === 'running') {
+				run.status = 'failed';
+				run.error = 'This run was interrupted by a page reload. Run the pipeline again.';
+				for (const step of run.steps ?? []) {
+					if (step.status === 'running') step.status = 'failed';
+				}
+			}
+			store.run = run;
 		}
 	} catch {
 		// ignore corrupt saved state and keep seeds
@@ -218,16 +276,31 @@ export function persist() {
 	}
 }
 
-export function resetDemoData() {
-	localStorage.removeItem(KEY);
+export async function resetDemoData() {
+	try {
+		localStorage.removeItem(KEY);
+	} catch {
+		// ignore
+	}
+	await clearBlobs();
 	hydrated = false;
 	location.reload();
+}
+
+export function updatePreferences(patch: Partial<Preferences>) {
+	store.preferences = { ...store.preferences, ...patch };
+	persist();
 }
 
 export function addAudit(action: string, detail: string) {
 	store.audit.unshift({ id: uid('e'), ts: stamp(), action, detail });
 	store.audit = store.audit.slice(0, 200);
 	persist();
+}
+
+export function addLog(line: string) {
+	if (!store.run) return;
+	store.run.log = [...store.run.log, `[${new Date().toLocaleTimeString()}] ${line}`];
 }
 
 export function createCampaign(input: {
@@ -237,6 +310,8 @@ export function createCampaign(input: {
 	franchise: string;
 	objective?: string;
 	autonomy?: string;
+	keywords?: string[];
+	angles?: string[];
 }): Campaign {
 	const cleanBrief = input.brief.trim();
 	const name = (input.name?.trim() || cleanBrief.split(/[.\n]/)[0] || 'Untitled campaign').slice(0, 64);
@@ -248,11 +323,15 @@ export function createCampaign(input: {
 		audience: input.audience,
 		assets: 0,
 		created: new Date().toISOString().slice(0, 10),
-		franchise: input.franchise
+		franchise: input.franchise,
+		objective: input.objective,
+		autonomy: input.autonomy,
+		keywords: input.keywords,
+		angles: input.angles
 	};
 	store.campaigns = [c, ...store.campaigns];
 	addAudit('campaign.created', `${c.id} · ${c.name}`);
-	return c;
+	return store.campaigns[0];
 }
 
 export function setCampaignStatus(id: string, status: Campaign['status']) {
@@ -263,25 +342,92 @@ export function setCampaignStatus(id: string, status: Campaign['status']) {
 	persist();
 }
 
+export function syncCampaignAssetCount(campaignId: string) {
+	const c = store.campaigns.find((x) => x.id === campaignId);
+	if (!c) return;
+	c.assets = store.assets.filter((a) => a.campaignId === campaignId && a.status !== 'rejected').length;
+}
+
 export function addSource(input: {
 	title: string;
 	type: Source['type'];
 	platform: string;
 	rights?: Source['rights'];
 	duration?: string;
+	kind?: Source['kind'];
+	url?: string;
+	fileName?: string;
+	mime?: string;
+	sizeBytes?: number;
+	width?: number;
+	height?: number;
+	durationSec?: number;
+	transcriptText?: string;
+	peaks?: number[];
+	blobId?: string;
+	posterBlobId?: string;
 }): Source {
+	// The first real source replaces the sample source library, so live data takes over automatically.
+	if (!store.sources.some((s) => !s.seed)) {
+		store.sources = store.sources.filter((s) => !s.seed);
+		store.hooks = store.hooks.filter((h) => !h.seed);
+		store.preferences.selectedSourceIds = [];
+	}
 	const s: Source = {
 		id: uid('s'),
 		title: input.title.trim(),
 		type: input.type,
 		platform: input.platform,
 		rights: input.rights ?? 'pending_review',
-		duration: input.duration || '—',
-		transcript: false
+		duration: input.duration || formatInputDuration(input.durationSec),
+		transcript: Boolean(input.transcriptText),
+		kind: input.kind ?? (input.type === 'url' ? 'link' : 'document'),
+		url: input.url,
+		fileName: input.fileName,
+		mime: input.mime,
+		sizeBytes: input.sizeBytes,
+		width: input.width,
+		height: input.height,
+		durationSec: input.durationSec,
+		transcriptText: input.transcriptText,
+		peaks: input.peaks,
+		blobId: input.blobId,
+		posterBlobId: input.posterBlobId,
+		createdAt: new Date().toISOString()
 	};
 	store.sources = [s, ...store.sources];
+	if (!store.preferences.selectedSourceIds.includes(s.id)) {
+		store.preferences.selectedSourceIds = [...store.preferences.selectedSourceIds, s.id];
+	}
 	addAudit('source.registered', `${s.id} · ${s.title}`);
-	return s;
+	persist();
+	return store.sources[0];
+}
+
+function formatInputDuration(seconds: number | undefined) {
+	if (!seconds || !Number.isFinite(seconds)) return '—';
+	const t = Math.round(seconds);
+	return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+}
+
+export async function removeSource(id: string) {
+	const s = store.sources.find((x) => x.id === id);
+	if (!s) return;
+	store.sources = store.sources.filter((x) => x.id !== id);
+	store.preferences.selectedSourceIds = store.preferences.selectedSourceIds.filter((x) => x !== id);
+	await deleteBlob(s.blobId);
+	await deleteBlob(s.posterBlobId);
+	addAudit('source.removed', `${id} · ${s.title}`);
+	persist();
+}
+
+export function toggleSourceSelection(id: string, selected?: boolean) {
+	const has = store.preferences.selectedSourceIds.includes(id);
+	const next = selected ?? !has;
+	store.preferences.selectedSourceIds = next
+		? [...store.preferences.selectedSourceIds, id]
+		: store.preferences.selectedSourceIds.filter((x) => x !== id);
+	persist();
 }
 
 export function setSourceRights(id: string, rights: Source['rights']) {
@@ -289,13 +435,35 @@ export function setSourceRights(id: string, rights: Source['rights']) {
 	if (!s) return;
 	s.rights = rights;
 	addAudit('rights.status_changed', `${id} → ${rights}`);
-	persist();
 	if (rights !== 'cleared') {
-		// Rights restrictions propagate to dependent derivatives and exports.
+		// Rights restrictions propagate to dependent derivatives.
 		for (const a of store.assets) {
-			if (a.status === 'approved' && a.name.toLowerCase().includes(id)) a.status = 'qc_pending';
+			if (a.status === 'approved' && (a.sourceIds ?? []).includes(id)) {
+				a.status = 'qc_pending';
+				a.notes = 'Rights changed after approval. Review again before export.';
+			}
 		}
 	}
+	persist();
+}
+
+export function updateSourceTranscript(id: string, text: string) {
+	const s = store.sources.find((x) => x.id === id);
+	if (!s) return;
+	s.transcriptText = text.trim();
+	s.transcript = s.transcriptText.length > 0;
+	addAudit('source.transcript_updated', `${id} · ${s.transcriptText.length} characters`);
+	persist();
+}
+
+export function dropSeedWorkspace() {
+	store.sources = store.sources.filter((s) => !s.seed);
+	store.hooks = store.hooks.filter((h) => !h.seed);
+	store.assets = store.assets.filter((a) => !a.seed);
+	store.campaigns = store.campaigns.filter((c) => !c.seed);
+	store.preferences.selectedSourceIds = [];
+	addAudit('workspace.sample_removed', 'Sample records removed; the workspace now holds your own data.');
+	persist();
 }
 
 function hashText(text: string) {
@@ -325,7 +493,7 @@ export function addHook(text: string, source = 's1', timeRange = '00:00–00:12'
 	const h: Hook = { id: uid('h'), text: text.trim(), score, dimensions, timeRange, source };
 	store.hooks = [h, ...store.hooks];
 	addAudit('hook.candidate_created', `${h.id} · score ${score.toFixed(2)}`);
-	return h;
+	return store.hooks[0];
 }
 
 export function rescoreHooks() {
@@ -336,25 +504,48 @@ export function rescoreHooks() {
 	addAudit('hooks.rescored', `${store.hooks.length} candidates rescored`);
 }
 
-export function renderAsset(input: { name: string; type: Asset['type']; format: string; duration?: string }): Asset {
+export function renderAsset(input: {
+	name: string;
+	type: Asset['type'];
+	format: string;
+	duration?: string;
+	status?: Asset['status'];
+	campaignId?: string;
+	hook?: string;
+	ratio?: string;
+	mime?: string;
+	downloadName?: string;
+	sourceIds?: string[];
+	sizeBytes?: number;
+	notes?: string;
+}): Asset {
 	const a: Asset = {
 		id: uid('a'),
 		name: input.name,
 		type: input.type,
 		format: input.format,
-		status: 'qc_pending',
-		duration: input.duration
+		status: input.status ?? 'qc_pending',
+		duration: input.duration,
+		campaignId: input.campaignId,
+		hook: input.hook,
+		ratio: input.ratio,
+		mime: input.mime,
+		downloadName: input.downloadName,
+		sourceIds: input.sourceIds,
+		sizeBytes: input.sizeBytes,
+		notes: input.notes,
+		createdAt: new Date().toISOString()
 	};
 	store.assets = [a, ...store.assets];
 	addAudit('asset.rendered', `${a.id} · ${a.name}`);
-	return a;
+	return store.assets[0];
 }
 
 export function setAssetStatus(id: string, status: Asset['status']) {
 	const a = store.assets.find((x) => x.id === id);
 	if (!a) return;
 	a.status = status;
-	if (status === 'approved') store.campaigns[0].assets += 0;
+	if (a.campaignId) syncCampaignAssetCount(a.campaignId);
 	addAudit(`asset.${status}`, `${id} · ${a.name}`);
 	persist();
 }
@@ -369,15 +560,18 @@ export function togglePlatform(id: string) {
 
 export function schedulePost(assetId: string, platform: string, when: string): PublishPost {
 	const asset = store.assets.find((a) => a.id === assetId);
+	const approved = asset?.status === 'approved';
 	const post: PublishPost = {
 		id: uid('p'),
 		asset: asset?.name ?? assetId,
+		assetId,
 		platform,
 		when: when || stamp(),
-		status: asset?.status === 'approved' && !store.policies.approvalRequired ? 'scheduled' : 'awaiting_approval'
+		status: approved && !store.policies.approvalRequired ? 'scheduled' : 'awaiting_approval'
 	};
 	store.posts = [post, ...store.posts];
 	addAudit('publish.scheduled', `${post.platform} · ${post.asset} · ${post.status}`);
+	persist();
 	return post;
 }
 
@@ -389,36 +583,9 @@ export function approvePost(id: string) {
 	persist();
 }
 
-export function runPipeline(pipeline: string) {
-	const steps = (pipelineSteps[pipeline] ?? ['Execute']).map((name) => ({ name, status: 'pending' as const }));
-	const run: PipelineRun = { id: uid('run'), pipeline, status: 'queued', started: stamp(), steps };
-	store.pipelines = [run, ...store.pipelines].slice(0, 12);
-	addAudit('pipeline.started', `${pipeline} · ${run.id}`);
-	return run;
-}
-
-export function advancePipeline(id: string) {
-	const run = store.pipelines.find((r) => r.id === id);
-	if (!run || run.status === 'complete') return;
-	run.status = 'running';
-	const next = run.steps.find((s) => s.status === 'pending');
-	if (next) next.status = 'done';
-	if (run.steps.every((s) => s.status !== 'pending')) run.status = 'complete';
-	if (run.status === 'complete') {
-		store.skills = store.skills.map((s) => ({ ...s, invocations: s.invocations + 1 }));
-		addAudit('pipeline.completed', `${run.pipeline} · ${run.id}`);
-	}
-	persist();
-}
-
-export function completePipeline(id: string) {
-	const run = store.pipelines.find((r) => r.id === id);
-	if (!run) return;
-	for (const s of run.steps) s.status = 'done';
-	run.status = 'complete';
-	store.skills = store.skills.map((s) => ({ ...s, invocations: s.invocations + 1 }));
-	store.quota.used = Math.min(store.quota.limit, store.quota.used + 12);
-	addAudit('pipeline.completed', `${run.pipeline} · ${run.id}`);
+export function removePost(id: string) {
+	store.posts = store.posts.filter((p) => p.id !== id);
+	addAudit('publish.removed', id);
 	persist();
 }
 
@@ -426,6 +593,7 @@ export function addAdminUser(input: { name: string; email: string; role: AdminUs
 	const u: AdminUser = { id: uid('u'), name: input.name.trim(), email: input.email.trim(), role: input.role, org: input.org, status: 'invited' };
 	store.adminUsers = [...store.adminUsers, u];
 	addAudit('admin.user_invited', `${u.email} · ${u.role} · ${u.org}`);
+	persist();
 	return u;
 }
 
