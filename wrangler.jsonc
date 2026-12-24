@@ -1,0 +1,11 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "ewin-viral-studio",
+	"compatibility_date": "2026-12-10",
+	"compatibility_flags": ["nodejs_als"],
+	// Cloudflare creates the KV namespace and links it on the first `wrangler deploy`.
+	// It stores users, approvals, audit events, publish history and shared media.
+	"kv_namespaces": [{ "binding": "STUDIO_KV" }],
+	// Workers AI runs Whisper for real speech-to-text transcription.
+	"ai": { "binding": "AI" }
+}
