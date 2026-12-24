@@ -103,9 +103,14 @@ export const pipelineChoices = [
 ];
 
 export function resolvePipelineKey(prefs: Preferences, sources: Source[]): string {
-	if (prefs.pipelineKey !== 'auto' && PIPELINES[prefs.pipelineKey]) return prefs.pipelineKey;
-	const kinds = new Set(sources.map((s) => s.kind ?? (s.type === 'url' ? 'link' : 'document')));
-	if (prefs.objective === 'Audio-to-content' || (kinds.has('audio') && !kinds.has('video') && !kinds.has('image'))) return 'E';
+	if (prefs.pipelineKey !== "auto" && PIPELINES[prefs.pipelineKey]) return prefs.pipelineKey;
+	// Use only the user-selected sources when a preferences-driven subset is defined,
+	// otherwise fall back to the full source list (this ensures the auto-pick logic
+	// respects the user’s explicit choices and ignores seed-only entries).
+	const effectiveSources = prefs.selectedSourceIds?.length
+		? sources.filter((s) => prefs.selectedSourceIds.includes(s.id))
+		: sources;
+	const kinds = new Set(effectiveSources.map((s) => s.kind ?? (s.type === "url" ? "link" : "document")));
 	if (prefs.objective === 'Repackaging from master') return 'G';
 	if (kinds.has('audio') && kinds.has('video')) return 'E';
 	if (sources.length >= 2 && kinds.has('document') && !kinds.has('image')) return 'C';
