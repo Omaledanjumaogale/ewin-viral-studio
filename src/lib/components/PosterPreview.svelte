@@ -1,41 +1,29 @@
 <script lang="ts">
-  // Minimal poster preview – shows a placeholder canvas based on current preferences.
-  // No external dependencies that caused type‑check errors.
-  // - posterUrl is a data‑URL rendered once on mount.
-  // - The component can be extended later to render a real source poster.
+  // Real‑time poster preview – shows the poster stored for the first selected source.
+  // If no source is selected (or has no poster), a placeholder box is shown.
+  import { store } from '#lib/state.svelte';
+  import { getBlob } from '#lib/media';
 
-  import { onMount } from 'svelte';
+  // Derive the first selected source ID
+  const selectedSourceId = $derived(store.preferences.selectedSourceIds[0] ?? null);
 
+  // Find that source (if any)
+  const selectedSource = $derived(store.sources.find((s) => s.id === selectedSourceId) ?? null);
+
+  // Get the stored poster blob ID for that source
+  const posterBlobId = $derived(selectedSource?.posterBlobId ?? null);
+
+  // Load the blob whenever the posterBlobId changes
   let posterUrl = $state<string | null>(null);
-
-  onMount(() => {
-    // 9:16 canvas (720×1280)
-    const canvas = document.createElement('canvas');
-    canvas.width = 720;
-    canvas.height = 1280;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    // background
-    ctx.fillStyle = '#07110C';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    // top gradient
-    const grad = ctx.createLinearGradient(0, 0, 0, canvas.height * 0.15);
-    grad.addColorStop(0, '#0B2316');
-    grad.addColorStop(1, '#07110C');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, canvas.width, canvas.height * 0.15);
-    // EW text
-    ctx.fillStyle = '#36D65C';
-    ctx.font = 'bold 80px "Space Grotesk", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('EW', canvas.width / 2, canvas.height * 0.35);
-    // tagline
-    ctx.fillStyle = '#A7B2AA';
-    ctx.font = '600 30px "Inter", sans-serif';
-    ctx.fillText('E‑WIN Viral Studio', canvas.width / 2, canvas.height * 0.55);
-
-    const dataUrl = canvas.toDataURL('image/png');
-    posterUrl = dataUrl;
+  $effect(() => {
+    const blobId = posterBlobId;
+    if (blobId) {
+      getBlob(blobId).then((blob) => {
+        posterUrl = blob ? URL.createObjectURL(blob) : null;
+      });
+    } else {
+      posterUrl = null;
+    }
   });
 </script>
 
@@ -46,8 +34,10 @@
     <img src={posterUrl} alt="Poster preview" class="w-full h-auto rounded-md" />
   {:else}
     <div class="rounded-md h-48 bg-gray-800 flex items-center justify-center text-gray-400">
-      Generating preview…
+      {selectedSourceId ? 'Loading…' : 'No source selected – preview unavailable until a source is added.'}
     </div>
   {/if}
-  <p class="text-xs text-[var(--color-muted)] mt-2">Based on current preferences (ratio 9:16, brand, visual family). Add a source to see a real poster.</p>
+  <p class="text-xs text-[var(--color-muted)] mt-2">
+    Based on the first selected source.
+  </p>
 </div>

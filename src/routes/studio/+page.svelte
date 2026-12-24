@@ -334,7 +334,7 @@ function createNewCampaign() {
   <select bind:value={store.preferences.pipelineKey} class="rounded border border-[var(--color-line)] px-3 py-2 bg-white/5" aria-label="Select pipeline">
     <option value="auto">Auto</option>
     {#each pipelineChoices as choice}
-      <option value={choice.value}>{choice.label}</option>
+      <option value={choice.value}>{choice.label} {choice.value === 'A' ? '🌀' : choice.value === 'B' ? '📹' : choice.value === 'C' ? '📊' : choice.value === 'D' ? '🧪' : choice.value === 'E' ? '🎤' : choice.value === 'F' ? '📽️' : choice.value === 'G' ? '🖼️' : ''}</option>
     {/each}
   </select>
   <button onclick={createNewCampaign} class="ml-2 px-2 py-1 rounded-lg glass hover:bg-white/10 text-xs" aria-label="Create new campaign">Create campaign</button>
