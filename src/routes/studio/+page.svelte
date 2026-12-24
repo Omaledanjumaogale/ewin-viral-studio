@@ -1,8 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import Toolkit from '#lib/components/Toolkit.svelte';
-import PosterPreview from '#lib/components/PosterPreview.svelte';
-
 	import MediaPreview from '#lib/components/MediaPreview.svelte';
 	import {
 		store,
@@ -23,7 +21,6 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 		dropSeedWorkspace,
 		estimatedCost,
 		kpiSummary,
-		createCampaign,
 		audiencesList,
 		objectivesList,
 		autonomyList,
@@ -296,16 +293,6 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 		rendered: 'Rendered',
 		rejected: 'Rejected'
 	};
-function createNewCampaign() {
-	const newCampaign = createCampaign({
-		name: 'New Campaign',
-		brief: 'Turn trending AI skills into short explainer videos for young professionals.',
-		audience: store.preferences.audience,
-		franchise: store.preferences.franchise,
-	});
-	outputNotice = `Created campaign "${newCampaign.name}" (ID: ${newCampaign.id}).`;
-}
-
 </script>
 
 <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -319,32 +306,13 @@ function createNewCampaign() {
 			<a href="#{sec.id}" class="px-3 py-1.5 rounded-lg glass text-xs hover:bg-white/10"><span class="font-mono text-[#36D65C] mr-1">{sec.n}</span>{sec.label}</a>
 		{/each}
 	</nav>
-
-  <button class="absolute right-2 top-2 p-2 rounded-md bg-white/5 hover:bg-white/10 transition-colors"
-        aria-label="Toggle dark mode"
-        onclick={() => {
-          document.documentElement.classList.toggle('dark');
-          localStorage.setItem('darkMode', document.documentElement.classList.contains('dark') ? 'true' : 'false');
-        }}>
-    <svg class="w-5 h-5 fill-current text-gray-300 dark:text-gray-200" viewBox="0 0 24 24">
-      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79zM10 8L8.59 6.61 13.17 12l-4.58 5.39a1 1 0 0 0 0 1.42 1 1 0 0 0 .71.31l3.19-2.14a1 1 0 0 1 1.42 0z" />
-    </svg>
-  </button>
-
-  <select bind:value={store.preferences.pipelineKey} class="rounded border border-[var(--color-line)] px-3 py-2 bg-white/5" aria-label="Select pipeline">
-    <option value="auto">Auto</option>
-    {#each pipelineChoices as choice}
-      <option value={choice.value}>{choice.label} {choice.value === 'A' ? '🌀' : choice.value === 'B' ? '📹' : choice.value === 'C' ? '📊' : choice.value === 'D' ? '🧪' : choice.value === 'E' ? '🎤' : choice.value === 'F' ? '📽️' : choice.value === 'G' ? '🖼️' : ''}</option>
-    {/each}
-  </select>
-  <button onclick={createNewCampaign} class="ml-2 px-2 py-1 rounded-lg glass hover:bg-white/10 text-xs" aria-label="Create new campaign">Create campaign</button>
 </div>
 
 {#if store.run?.status === 'running'}
 	<div class="sticky top-0 lg:top-[73px] z-10 mb-5 px-4 py-3 rounded-xl bg-[#07110C]/90 border border-[#36D65C]/40 backdrop-blur-xl">
 		<div class="flex items-center justify-between gap-3 text-sm">
 			<span class="flex items-center gap-2"><span class="h-2 w-2 rounded-full bg-[#36D65C] pulse-glow"></span>Running {store.run.pipelineName}</span>
-<span class="font-mono text-[#36D65C]" role="status" aria-live="polite">{progress}</span>
+			<span class="font-mono text-[#36D65C]">{progress}%</span>
 		</div>
 		<div class="mt-2 h-1.5 rounded-full bg-white/10 overflow-hidden"><div class="h-full bg-gradient-to-r from-[#0B8F45] to-[#36D65C] transition-all" style="width:{progress}%"></div></div>
 	</div>
@@ -1022,26 +990,6 @@ function createNewCampaign() {
 	</div>
 </section>
 
-<section id="settings" class="scroll-mt-24 mb-12">
-  <div class="text-xs font-mono text-[#36D65C]">SECTION 02</div>
-  <h2 class="font-display text-xl sm:text-2xl font-bold">Settings</h2>
-  <p class="text-sm text-[var(--color-muted)] mt-1">Configure global preferences for the studio.</p>
-  <div class="grid grid-cols-2 gap-4 mb-4">
-    <label class="flex items-center gap-2">
-      <input type="checkbox" bind:checked={store.preferences.autoPublish} class="rounded border border-[var(--color-line)]">
-      <span>Auto‑publish completed runs</span>
-    </label>
-  </div>
-
-<p class="text-xs text-[var(--color-muted)] mt-1">{store.run?.log[store.run.log.length - 1] ?? 'No logs yet.'}</p>
-  <a href="/admin" class="text-xs text-[#36D65C] hover:underline mt-1">View full audit log →</a>
-  {#if store.preferences.autoPublish}
-    <p class="text-xs text-[var(--color-muted)] mt-1">Auto‑publish requires <a href="/admin" class="underline text-[#36D65C] hover:text-[#36D65C]">Level 3 quota policy</a> (Allow external publishing).</p>
-  {/if}
-  <PosterPreview />
-
-</section>
-
 <!-- 06 INSIGHTS -->
 <section id="insights" class="scroll-mt-24">
 	<div class="mb-4">
@@ -1103,69 +1051,3 @@ function createNewCampaign() {
 		</div>
 	</div>
 </section>
-
-<style>
-  /* focus ring */
-  *:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-
-  /* subtle button hover */
-  button.glass:hover {
-    background: rgba(255,255,255,0.08);
-  }
-
-  /* KPI cards hover */
-  .glass:hover {
-    background: rgba(255,255,255,0.12);
-  }
-
-  /* dark mode variables */
-  :root {
-    --bg:#07110c;
-    --fg:#eaf5ee;
-    --accent:#36d65c;
-    --muted:#a7b2aa;
-  }
-  .dark {
-    --bg:#0b1a12;
-    --fg:#e0f7fa;
-    --accent:#6dd5ca;
-    --muted:#8ab9b5;
-  }
-
-/* custom properties */
-:root {
-  --spacing: 0.75rem;
-  --gap: 1rem;
-  --border-radius: 0.6rem;
-  --transition: 0.2s ease;
-}
-.dark {
-  --spacing: 0.6rem;
-  --gap: 0.8rem;
-  --border-radius: 0.5rem;
-}
-
-/* mobile adjustments */
-@media (max-width: 640px) {
-  .glass,
-  .select,
-  .btn,
-  .nav-link {
-    margin: var(--spacing);
-    padding: var(--spacing);
-  }
-  h1, h2, h3 {
-    font-size: calc(1.2rem + 0.6vw);
-  }
-  .poster-preview {
-    min-height: 180px;
-  }
-}
-</style>
-
-
-
-
