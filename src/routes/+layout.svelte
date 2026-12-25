@@ -10,7 +10,14 @@
 	if (convexUrl) setupConvex(convexUrl);
 	let { children } = $props();
 
-	onMount(() => hydrate());
+	onMount(() => {
+		try {
+			if (localStorage.getItem('darkMode') === 'true') document.documentElement.classList.add('dark');
+		} catch {
+			// storage may be blocked; keep the default theme
+		}
+		hydrate();
+	});
 
 	const path = $derived(page.url.pathname);
 	const isAuthPage = $derived(path.startsWith('/admin/login'));

@@ -331,6 +331,7 @@ export function createCampaign(input: {
 	};
 	store.campaigns = [c, ...store.campaigns];
 	addAudit('campaign.created', `${c.id} · ${c.name}`);
+	persist();
 	return store.campaigns[0];
 }
 
