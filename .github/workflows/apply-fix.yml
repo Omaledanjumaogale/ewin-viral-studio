@@ -1,0 +1,26 @@
+name: apply-studio-fix
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/patch.b64'
+      - '.github/workflows/apply-fix.yml'
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply studio patch
+        run: |
+          base64 --decode .github/patch.b64 > /tmp/studio-fix.patch
+          git apply --verbose /tmp/studio-fix.patch
+          git config user.name "FreeAI"
+          git config user.email "agent@freeai.local"
+          git rm -q .github/patch.b64 .github/workflows/apply-fix.yml
+          git add src/routes/studio/+page.svelte
+          git commit -m "fix(studio): clean header spacing, dark mode toggle, progress percent, remove broken mobile CSS"
+          git push origin HEAD:main
