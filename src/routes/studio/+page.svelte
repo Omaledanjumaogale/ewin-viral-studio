@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import Toolkit from '#lib/components/Toolkit.svelte';
 import PosterPreview from '#lib/components/PosterPreview.svelte';
 
@@ -55,6 +55,23 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 	];
 
 	const exampleCtas = ['Learn more at ewinproject.org', 'Start your free E-WIN skill check', 'Join the E-WIN community today'];
+
+	const pipelineEmoji: Record<string, string> = { A: '🌀', B: '📹', C: '📊', D: '🧪', E: '🎤', F: '📽️', G: '🖼️' };
+	let darkMode = $state(false);
+
+	onMount(() => {
+		darkMode = document.documentElement.classList.contains('dark');
+	});
+
+	function toggleDarkMode() {
+		darkMode = !darkMode;
+		document.documentElement.classList.toggle('dark', darkMode);
+		try {
+			localStorage.setItem('darkMode', darkMode ? 'true' : 'false');
+		} catch {
+			// storage may be blocked; the theme still changes for this visit
+		}
+	}
 
 	const rightsOptions: Source['rights'][] = ['cleared', 'pending_review', 'restricted', 'unknown', 'expired'];
 	const rightsColor: Record<string, string> = {
@@ -296,16 +313,15 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 		rendered: 'Rendered',
 		rejected: 'Rejected'
 	};
-function createNewCampaign() {
-	const newCampaign = createCampaign({
-		name: 'New Campaign',
-		brief: 'Turn trending AI skills into short explainer videos for young professionals.',
-		audience: store.preferences.audience,
-		franchise: store.preferences.franchise,
-	});
-	outputNotice = `Created campaign "${newCampaign.name}" (ID: ${newCampaign.id}).`;
-}
-
+	function createNewCampaign() {
+		const newCampaign = createCampaign({
+			name: 'New Campaign',
+			brief: 'Turn trending AI skills into short explainer videos for young professionals.',
+			audience: store.preferences.audience,
+			franchise: store.preferences.franchise
+		});
+		outputNotice = `Created campaign "${newCampaign.name}" (ID: ${newCampaign.id}).`;
+	}
 </script>
 
 <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
@@ -314,18 +330,17 @@ function createNewCampaign() {
 		<h1 class="font-display text-2xl sm:text-3xl font-bold mt-1">Production workflow</h1>
 		<p class="text-sm text-[var(--color-muted)] mt-1">Sources → settings → run → download. Follow the sections from top to bottom.</p>
 	</div>
-	<div class="flex items-center gap-2">
-		<button class="p-2 rounded-md bg-white/5 hover:bg-white/10 transition-colors"
-			aria-label="Toggle dark mode"
-			onclick={() => {
-				document.documentElement.classList.toggle('dark');
-				localStorage.setItem('darkMode', document.documentElement.classList.contains('dark') ? 'true' : 'false');
-			}}>
-			<svg class="w-5 h-5 fill-current text-gray-300 dark:text-gray-200" viewBox="0 0 24 24">
-				<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79zM10 8L8.59 6.61 13.17 12l-4.58 5.39a1 1 0 0 0 0 1.42 1 1 0 0 0 .71.31l3.19-2.14a1 1 0 0 1 1.42 0z" />
-			</svg>
-		</button>
-	</div>
+	<button
+		type="button"
+		class="p-2 rounded-lg glass hover:bg-white/10 transition-colors shrink-0"
+		aria-label="Toggle dark mode"
+		aria-pressed={darkMode}
+		onclick={toggleDarkMode}
+	>
+		<svg class="w-5 h-5 fill-current text-gray-300" viewBox="0 0 24 24" aria-hidden="true">
+			<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79zM10 8L8.59 6.61 13.17 12l-4.58 5.39a1 1 0 0 0 0 1.42 1 1 0 0 0 .71.31l3.19-2.14a1 1 0 0 1 1.42 0z" />
+		</svg>
+	</button>
 </div>
 
 <div class="mb-5 flex flex-wrap items-center justify-between gap-2">
@@ -338,10 +353,10 @@ function createNewCampaign() {
 		<select bind:value={store.preferences.pipelineKey} class="rounded-lg border border-[var(--color-line)] px-3 py-2 bg-white/5 text-sm" aria-label="Select pipeline">
 			<option value="auto">Auto</option>
 			{#each pipelineChoices as choice}
-				<option value={choice.value}>{choice.label} {choice.value === 'A' ? '🌀' : choice.value === 'B' ? '📹' : choice.value === 'C' ? '📊' : choice.value === 'D' ? '🧪' : choice.value === 'E' ? '🎤' : choice.value === 'F' ? '📽️' : choice.value === 'G' ? '🖼️' : ''}</option>
+				<option value={choice.value}>{choice.label} {pipelineEmoji[choice.value] ?? ''}</option>
 			{/each}
 		</select>
-		<button onclick={createNewCampaign} class="px-3 py-2 rounded-lg glass hover:bg-white/10 text-xs" aria-label="Create new campaign">Create campaign</button>
+		<button type="button" onclick={createNewCampaign} class="px-3 py-2 rounded-lg glass hover:bg-white/10 text-xs" aria-label="Create new campaign">Create campaign</button>
 	</div>
 </div>
 
@@ -349,7 +364,7 @@ function createNewCampaign() {
 	<div class="sticky top-0 lg:top-[73px] z-10 mb-5 px-4 py-3 rounded-xl bg-[#07110C]/90 border border-[#36D65C]/40 backdrop-blur-xl">
 		<div class="flex items-center justify-between gap-3 text-sm">
 			<span class="flex items-center gap-2"><span class="h-2 w-2 rounded-full bg-[#36D65C] pulse-glow"></span>Running {store.run.pipelineName}</span>
-<span class="font-mono text-[#36D65C]" role="status" aria-live="polite">{progress}</span>
+			<span class="font-mono text-[#36D65C]" role="status" aria-live="polite">{progress}%</span>
 		</div>
 		<div class="mt-2 h-1.5 rounded-full bg-white/10 overflow-hidden"><div class="h-full bg-gradient-to-r from-[#0B8F45] to-[#36D65C] transition-all" style="width:{progress}%"></div></div>
 	</div>
@@ -1090,46 +1105,3 @@ function createNewCampaign() {
 		</div>
 	</div>
 </section>
-
-<style>
-  /* focus ring */
-  *:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-
-  /* subtle button hover */
-  button.glass:hover {
-    background: rgba(255,255,255,0.08);
-  }
-
-  /* KPI cards hover */
-  .glass:hover {
-    background: rgba(255,255,255,0.12);
-  }
-
-  /* theme + layout variables */
-  :root {
-    --bg: #07110c;
-    --fg: #eaf5ee;
-    --accent: #36d65c;
-    --muted: #a7b2aa;
-    --spacing: 0.75rem;
-    --gap: 1rem;
-    --border-radius: 0.6rem;
-    --transition: 0.2s ease;
-  }
-  .dark {
-    --bg: #0b1a12;
-    --fg: #e0f7fa;
-    --accent: #6dd5ca;
-    --muted: #8ab9b5;
-    --spacing: 0.6rem;
-    --gap: 0.8rem;
-    --border-radius: 0.5rem;
-  }
-</style>
-
-
-
-
