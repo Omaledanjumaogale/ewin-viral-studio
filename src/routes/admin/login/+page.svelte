@@ -9,7 +9,7 @@
 	<title>Super Admin Login · E-WIN Viral Studio</title>
 </svelte:head>
 
-<div class="min-h-screen grid lg:grid-cols-2">
+<main class="min-h-screen grid lg:grid-cols-2">
 	<div class="relative hidden lg:block overflow-hidden border-r border-[var(--color-line)]">
 		<div class="absolute inset-0 opacity-60"><Scene3D /></div>
 		<div class="relative z-10 h-full flex flex-col justify-between p-10">
@@ -61,4 +61,4 @@
 			</div>
 		</div>
 	</div>
-</div>
+</main>

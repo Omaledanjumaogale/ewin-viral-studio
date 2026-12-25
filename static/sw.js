@@ -1,5 +1,5 @@
 /* E-WIN Viral Studio service worker: offline app shell, cached pages and images. */
-const VERSION = 'v2';
+const VERSION = 'v3';
 const CACHE_PREFIX = 'ewin-viral-studio-';
 const STATIC_CACHE = `${CACHE_PREFIX}static-${VERSION}`;
 const PAGES_CACHE = `${CACHE_PREFIX}pages-${VERSION}`;
