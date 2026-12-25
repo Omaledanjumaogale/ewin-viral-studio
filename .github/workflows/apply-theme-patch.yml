@@ -1,0 +1,26 @@
+name: apply-theme-patch
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply patch
+        run: |
+          set -euo pipefail
+          for f in .github/patches/*.b64; do
+            base64 -d "$f" | gunzip | git apply --verbose
+          done
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git rm -rq .github/patches .github/workflows/apply-theme-patch.yml
+          git add -A
+          git commit -m "Make light theme a real light theme with high-contrast text"
+          git push
