@@ -13,6 +13,7 @@
 		type AdminUser
 	} from '#lib/state.svelte';
 	import { kpiSummary } from '#lib/state.svelte';
+	import { notify } from '#lib/notify.svelte';
 
 	const tabs = ['Overview', 'Users & roles', 'Organizations', 'Brands', 'Quotas & policies', 'Audit log'] as const;
 	let tab = $state<(typeof tabs)[number]>('Overview');
@@ -26,6 +27,7 @@
 
 	function flash(msg: string) {
 		notice = msg;
+		notify('success', msg);
 		setTimeout(() => (notice = ''), 2500);
 	}
 
@@ -78,22 +80,22 @@
 		<div class="glass rounded-2xl p-5">
 			<h2 class="font-display font-semibold mb-3">Platform health</h2>
 			<div class="space-y-2 text-sm">
-				<div class="flex justify-between"><span class="text-[var(--color-muted)]">Skills in registry</span><span>{store.skills.length}</span></div>
-				<div class="flex justify-between"><span class="text-[var(--color-muted)]">Pipeline runs (session)</span><span>{store.pipelines.length}</span></div>
-				<div class="flex justify-between"><span class="text-[var(--color-muted)]">Connected platforms</span><span>{store.platforms.filter((p) => p.connected).length} / {store.platforms.length}</span></div>
-				<div class="flex justify-between"><span class="text-[var(--color-muted)]">Estimated model spend</span><span>${estimatedCost()}</span></div>
-				<div class="flex justify-between"><span class="text-[var(--color-muted)]">Publishing posts</span><span>{store.posts.length}</span></div>
+				<div class="flex flex-wrap justify-between gap-x-3 gap-y-0.5"><span class="text-[var(--color-muted)]">Skills in registry</span><span>{store.skills.length}</span></div>
+				<div class="flex flex-wrap justify-between gap-x-3 gap-y-0.5"><span class="text-[var(--color-muted)]">Pipeline runs (session)</span><span>{store.pipelines.length}</span></div>
+				<div class="flex flex-wrap justify-between gap-x-3 gap-y-0.5"><span class="text-[var(--color-muted)]">Connected platforms</span><span>{store.platforms.filter((p) => p.connected).length} / {store.platforms.length}</span></div>
+				<div class="flex flex-wrap justify-between gap-x-3 gap-y-0.5"><span class="text-[var(--color-muted)]">Estimated model spend</span><span>${estimatedCost()}</span></div>
+				<div class="flex flex-wrap justify-between gap-x-3 gap-y-0.5"><span class="text-[var(--color-muted)]">Publishing posts</span><span>{store.posts.length}</span></div>
 			</div>
 		</div>
 		<div class="glass rounded-2xl p-5">
 			<h2 class="font-display font-semibold mb-3">Security posture</h2>
 			<ul class="space-y-2 text-sm">
-				<li class="flex justify-between"><span class="text-[var(--color-muted)]">Admin session protection</span><span class="text-[#36D65C]">HTTP-only signed cookie</span></li>
-				<li class="flex justify-between"><span class="text-[var(--color-muted)]">Session signing key</span><span class="text-[#36D65C]">Cloudflare secret ADMIN_SESSION_SECRET</span></li>
-				<li class="flex justify-between"><span class="text-[var(--color-muted)]">Password storage</span><span class="text-[#36D65C]">PBKDF2-SHA256 hash</span></li>
-				<li class="flex justify-between"><span class="text-[var(--color-muted)]">Unknown rights media</span><span class="text-[#36D65C]">{store.policies.blockUnknownRights ? 'Blocked' : 'Allowed'}</span></li>
-				<li class="flex justify-between"><span class="text-[var(--color-muted)]">External publishing</span><span class="text-[var(--color-muted)]">{store.policies.externalPublishing ? 'Authorized' : 'Approval required'}</span></li>
-				<li class="flex justify-between"><span class="text-[var(--color-muted)]">Data retention</span><span>{store.policies.retentionDays} days</span></li>
+				<li class="flex flex-wrap justify-between gap-x-3 gap-y-0.5"><span class="text-[var(--color-muted)]">Admin session protection</span><span class="text-[#36D65C]">HTTP-only signed cookie</span></li>
+				<li class="flex flex-wrap justify-between gap-x-3 gap-y-0.5"><span class="text-[var(--color-muted)]">Session signing key</span><span class="text-[#36D65C]">Cloudflare secret ADMIN_SESSION_SECRET</span></li>
+				<li class="flex flex-wrap justify-between gap-x-3 gap-y-0.5"><span class="text-[var(--color-muted)]">Password storage</span><span class="text-[#36D65C]">PBKDF2-SHA256 hash</span></li>
+				<li class="flex flex-wrap justify-between gap-x-3 gap-y-0.5"><span class="text-[var(--color-muted)]">Unknown rights media</span><span class="text-[#36D65C]">{store.policies.blockUnknownRights ? 'Blocked' : 'Allowed'}</span></li>
+				<li class="flex flex-wrap justify-between gap-x-3 gap-y-0.5"><span class="text-[var(--color-muted)]">External publishing</span><span class="text-[var(--color-muted)]">{store.policies.externalPublishing ? 'Authorized' : 'Approval required'}</span></li>
+				<li class="flex flex-wrap justify-between gap-x-3 gap-y-0.5"><span class="text-[var(--color-muted)]">Data retention</span><span>{store.policies.retentionDays} days</span></li>
 			</ul>
 			<button onclick={() => resetDemoData()} class="mt-4 px-4 py-2 rounded-lg glass text-xs hover:bg-white/5">Reset sample data</button>
 		</div>
@@ -101,39 +103,70 @@
 
 {:else if tab === 'Users & roles'}
 	<div class="grid lg:grid-cols-3 gap-6">
-		<div class="lg:col-span-2 glass rounded-2xl p-5 overflow-x-auto">
+		<div class="lg:col-span-2 glass rounded-2xl p-5">
 			<h2 class="font-display font-semibold mb-3">Workspace users</h2>
-			<table class="w-full text-sm">
-				<thead class="text-[var(--color-muted)] text-xs">
-					<tr><th class="text-left py-2">User</th><th class="text-left py-2">Organization</th><th class="text-left py-2">Role</th><th class="text-left py-2">Status</th><th class="text-left py-2">Actions</th></tr>
-				</thead>
-				<tbody>
-					{#each store.adminUsers as u (u.id)}
-						<tr class="border-t border-[var(--color-line)]">
-							<td class="py-2.5 pr-3"><div class="font-medium">{u.name}</div><div class="text-xs text-[var(--color-muted)]">{u.email}</div></td>
-							<td class="py-2.5 pr-3 text-[var(--color-muted)]">{u.org}</td>
-							<td class="py-2.5 pr-3">
-								<label class="sr-only" for={'role-' + u.id}>Role for {u.name}</label>
-								<select id={'role-' + u.id} value={u.role} onchange={(e) => setUserRole(u.id, (e.currentTarget as HTMLSelectElement).value as AdminUser['role'])} class="px-2 py-1.5 rounded-lg bg-white/5 border border-[var(--color-line)] text-xs">
-									{#each roles as r}<option value={r}>{r}</option>{/each}
-								</select>
-							</td>
-							<td class="py-2.5 pr-3"><span class="text-xs px-2 py-0.5 rounded-full border border-[var(--color-line)] {u.status === 'active' ? 'text-[#36D65C]' : u.status === 'suspended' ? 'text-red-300' : 'text-yellow-300'}">{u.status}</span></td>
-							<td class="py-2.5">
-								{#if u.email.toLowerCase() !== 'omaledanjumaogale@gmail.com'}
-									{#if u.status === 'suspended'}
-										<button onclick={() => setUserStatus(u.id, 'active')} class="text-xs text-[#36D65C] hover:underline">Reactivate</button>
+			<div class="hidden md:block overflow-x-auto">
+				<table class="w-full text-sm">
+					<thead class="text-[var(--color-muted)] text-xs">
+						<tr><th class="text-left py-2">User</th><th class="text-left py-2">Organization</th><th class="text-left py-2">Role</th><th class="text-left py-2">Status</th><th class="text-left py-2">Actions</th></tr>
+					</thead>
+					<tbody>
+						{#each store.adminUsers as u (u.id)}
+							<tr class="border-t border-[var(--color-line)]">
+								<td class="py-2.5 pr-3"><div class="font-medium">{u.name}</div><div class="text-xs text-[var(--color-muted)]">{u.email}</div></td>
+								<td class="py-2.5 pr-3 text-[var(--color-muted)]">{u.org}</td>
+								<td class="py-2.5 pr-3">
+									<label class="sr-only" for={'role-' + u.id}>Role for {u.name}</label>
+									<select id={'role-' + u.id} value={u.role} onchange={(e) => setUserRole(u.id, (e.currentTarget as HTMLSelectElement).value as AdminUser['role'])} class="px-2 py-1.5 rounded-lg bg-white/5 border border-[var(--color-line)] text-xs">
+										{#each roles as r}<option value={r}>{r}</option>{/each}
+									</select>
+								</td>
+								<td class="py-2.5 pr-3"><span class="text-xs px-2 py-0.5 rounded-full border border-[var(--color-line)] {u.status === 'active' ? 'text-[#36D65C]' : u.status === 'suspended' ? 'text-red-300' : 'text-yellow-300'}">{u.status}</span></td>
+								<td class="py-2.5">
+									{#if u.email.toLowerCase() !== 'omaledanjumaogale@gmail.com'}
+										{#if u.status === 'suspended'}
+											<button onclick={() => setUserStatus(u.id, 'active')} class="text-xs text-[#36D65C] hover:underline">Reactivate</button>
+										{:else}
+											<button onclick={() => setUserStatus(u.id, 'suspended')} class="text-xs text-red-300 hover:underline">Suspend</button>
+										{/if}
 									{:else}
-										<button onclick={() => setUserStatus(u.id, 'suspended')} class="text-xs text-red-300 hover:underline">Suspend</button>
+										<span class="text-xs text-[var(--color-muted)]">Protected</span>
 									{/if}
+								</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+			<div class="md:hidden space-y-3">
+				{#each store.adminUsers as u (u.id)}
+					<div class="p-3 rounded-xl bg-white/5 border border-[var(--color-line)] space-y-2">
+						<div class="min-w-0">
+							<div class="font-medium text-sm break-words">{u.name}</div>
+							<div class="text-xs text-[var(--color-muted)] break-all">{u.email}</div>
+						</div>
+						<div class="flex flex-wrap items-center gap-2 text-xs">
+							<span class="text-[var(--color-muted)]">{u.org}</span>
+							<span class="px-2 py-0.5 rounded-full border border-[var(--color-line)] {u.status === 'active' ? 'text-[#36D65C]' : u.status === 'suspended' ? 'text-red-300' : 'text-yellow-300'}">{u.status}</span>
+						</div>
+						<div class="flex flex-wrap items-center gap-2">
+							<label class="sr-only" for={'m-role-' + u.id}>Role for {u.name}</label>
+							<select id={'m-role-' + u.id} value={u.role} onchange={(e) => setUserRole(u.id, (e.currentTarget as HTMLSelectElement).value as AdminUser['role'])} class="flex-1 min-w-[140px] px-2 py-1.5 rounded-lg bg-white/5 border border-[var(--color-line)] text-xs">
+								{#each roles as r}<option value={r}>{r}</option>{/each}
+							</select>
+							{#if u.email.toLowerCase() !== 'omaledanjumaogale@gmail.com'}
+								{#if u.status === 'suspended'}
+									<button onclick={() => setUserStatus(u.id, 'active')} class="text-xs text-[#36D65C] hover:underline px-2 py-1.5">Reactivate</button>
 								{:else}
-									<span class="text-xs text-[var(--color-muted)]">Protected</span>
+									<button onclick={() => setUserStatus(u.id, 'suspended')} class="text-xs text-red-300 hover:underline px-2 py-1.5">Suspend</button>
 								{/if}
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
+							{:else}
+								<span class="text-xs text-[var(--color-muted)]">Protected</span>
+							{/if}
+						</div>
+					</div>
+				{/each}
+			</div>
 		</div>
 		<form class="glass rounded-2xl p-5 space-y-3" onsubmit={submitUser}>
 			<h2 class="font-display font-semibold">Invite user</h2>
@@ -186,7 +219,7 @@
 		<div class="glass rounded-2xl p-5">
 			<h2 class="font-display font-semibold mb-3">Usage & quota</h2>
 			<div class="text-sm space-y-3">
-				<div class="flex justify-between"><span class="text-[var(--color-muted)]">Credits used</span><span>{store.quota.used.toLocaleString()} / {store.quota.limit.toLocaleString()}</span></div>
+				<div class="flex flex-wrap justify-between gap-x-3 gap-y-0.5"><span class="text-[var(--color-muted)]">Credits used</span><span>{store.quota.used.toLocaleString()} / {store.quota.limit.toLocaleString()}</span></div>
 				<div class="h-2 rounded-full bg-white/10 overflow-hidden"><div class="h-full bg-gradient-to-r from-[#0B8F45] to-[#36D65C]" style="width:{Math.min(100, (store.quota.used / store.quota.limit) * 100)}%"></div></div>
 				<div class="flex items-end gap-3 pt-2">
 					<div class="flex-1"><label for="quota" class="text-xs text-[var(--color-muted)] mb-1 block">Monthly credit limit</label><input id="quota" type="number" min="100" step="100" value={store.quota.limit} onchange={(e) => updateQuota(Number((e.currentTarget as HTMLInputElement).value))} class="w-full px-3 py-2 rounded-lg bg-white/5 border border-[var(--color-line)] text-sm" /></div>

@@ -37,6 +37,7 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 	import { probeUpload, putBlob, downloadAssetFile, downloadBlob, formatBytes } from '#lib/media';
 	import { runProduction, PIPELINES, pipelineChoices, resolvePipelineKey, describeSource } from '#lib/pipeline';
 	import { exportCampaignZip } from '#lib/export';
+	import { notify } from '#lib/notify.svelte';
 
 	const sections = [
 		{ id: 'sources', n: '01', label: 'Sources' },
@@ -154,10 +155,12 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 		const value = urlInput.trim();
 		if (!/^https?:\/\/\S+\.\S+/.test(value)) {
 			sourceError = 'Enter a full link that starts with https:// and includes a domain. Example: https://example.com/talk/ai-future';
+			notify('error', 'Link not added', 'Enter a full link that starts with https:// and includes a domain.');
 			return;
 		}
 		addSource({ title: value, type: 'url', platform: urlPlatform, rights: urlRights, url: value, kind: 'link', duration: '—' });
 		sourceNotice = `Link added with rights "${urlRights.replace('_', ' ')}". ${urlRights === 'cleared' ? 'It is ready for the pipeline.' : 'Change its rights to "cleared" before production.'}`;
+		notify('success', 'Link added', `${urlRights === 'cleared' ? 'Ready for the pipeline.' : 'Set rights to cleared before production.'}`);
 		urlInput = '';
 	}
 
@@ -195,8 +198,10 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 			}
 			persist();
 			sourceNotice = `Added ${file.name} (${describeSource(source)}). Rights basis: ${uploadRights === 'licensed' ? 'licensed library (cleared)' : uploadRights.replace('_', ' ')}.${probed.warnings.length ? ` ${probed.warnings.join(' ')}` : ''}`;
+			notify('success', 'File added', `${file.name} is now in the source library.`);
 		} catch (err) {
 			sourceError = err instanceof Error ? err.message : 'The file could not be read.';
+			notify('error', 'Upload failed', sourceError);
 		} finally {
 			uploadBusy = false;
 			input.value = '';
@@ -206,6 +211,7 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 	async function removeSourceRow(id: string) {
 		await removeSource(id);
 		sourceNotice = 'Source removed from the library.';
+		notify('info', 'Source removed', 'The source was removed from the library.');
 	}
 
 	function startTranscriptEdit(s: Source) {
@@ -217,11 +223,13 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 		updateSourceTranscript(id, transcriptDraft);
 		transcriptEditId = '';
 		sourceNotice = 'Transcript saved. The pipeline will use this text for hook detection.';
+		notify('success', 'Transcript saved', 'Hooks and research will use this text in the next run.');
 	}
 
 	function clearSamples() {
 		dropSeedWorkspace();
 		sourceNotice = 'Sample records removed. The workspace now holds only your own data.';
+		notify('info', 'Sample records removed', 'The workspace now holds only your own data.');
 	}
 
 	function useExampleBrief(text: string) {
@@ -232,13 +240,19 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 		if (isRunning) return;
 		runError = '';
 		outputNotice = '';
+		notify('info', 'Production started', `${activePipeline.name} is running. Keep this tab open while it renders.`);
 		const result = await runProduction();
 		if (!result.ok) {
 			runError = result.error ?? 'The pipeline stopped. Read the message and try again.';
+			notify('error', 'Production stopped', runError, { sticky: true });
 			await tick();
 			document.getElementById('run')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 			return;
 		}
+		const fileCount = store.run?.output?.assetIds?.length ?? 0;
+		notify('success', 'Production complete', `${fileCount} file(s) are ready to preview and download.`, {
+			action: { label: 'View outputs', href: '#outputs' }
+		});
 		await tick();
 		document.getElementById('outputs')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 	}
@@ -246,18 +260,25 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 	async function downloadAsset(asset: Asset) {
 		outputNotice = '';
 		const ok = await downloadAssetFile(asset);
-		if (!ok) outputNotice = `The file data for ${asset.name} is not in this browser. Run the pipeline again to rebuild it.`;
+		if (!ok) {
+			outputNotice = `The file data for ${asset.name} is not in this browser. Run the pipeline again to rebuild it.`;
+			notify('error', 'Download failed', `The file data for ${asset.name} is not in this browser. Run the pipeline again to rebuild it.`);
+		} else {
+			notify('success', 'Download started', asset.downloadName || asset.name);
+		}
 	}
 
 	async function downloadZip() {
 		if (zipBusy) return;
 		zipBusy = true;
 		outputNotice = '';
-		try {
+				try {
 			const file = await exportCampaignZip(store.run?.output?.campaignId, store.run?.output?.assetIds);
 			outputNotice = `Downloaded ${file} with every output file, manifest, rights summary and source list.`;
+			notify('success', 'ZIP package ready', `${file} was downloaded.`);
 		} catch (err) {
 			outputNotice = err instanceof Error ? err.message : 'The ZIP package could not be created.';
+			notify('error', 'ZIP package failed', outputNotice);
 		} finally {
 			zipBusy = false;
 		}
@@ -268,16 +289,45 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 			if (asset.status !== 'approved') setAssetStatus(asset.id, 'approved');
 		}
 		outputNotice = `Approved ${outputAssets.length} output file(s).`;
+		notify('success', 'Outputs approved', `${outputAssets.length} output file(s) are cleared for export.`);
+	}
+
+	function changeAssetStatus(asset: Asset, status: Asset['status']) {
+		setAssetStatus(asset.id, status);
+		const label = status === 'approved' ? 'approved' : status === 'rejected' ? 'revoked' : 'restored';
+		notify(status === 'rejected' ? 'warning' : 'success', `Asset ${label}`, asset.downloadName || asset.name);
+	}
+
+	function togglePlatformNotice(id: string) {
+		const platform = store.platforms.find((p) => p.id === id);
+		if (!platform) return;
+		togglePlatform(id);
+		const next = store.platforms.find((p) => p.id === id);
+		notify(next?.connected ? 'success' : 'info', `${platform.name} ${next?.connected ? 'connected' : 'disconnected'}`, next?.connected ? 'Auto-publish and scheduling can use this platform.' : 'Scheduling will skip this platform.');
+	}
+
+	function approveQueuedPost(id: string) {
+		const post = store.posts.find((p) => p.id === id);
+		approvePost(id);
+		notify('success', 'Post approved', post ? `${post.asset} → ${post.platform} is now scheduled.` : 'The post is now scheduled.');
+	}
+
+	function removeQueuedPost(id: string) {
+		const post = store.posts.find((p) => p.id === id);
+		removePost(id);
+		notify('info', 'Post removed', post ? `${post.asset} was removed from the queue.` : 'The post was removed from the queue.');
 	}
 
 	function submitHook(e: SubmitEvent) {
 		e.preventDefault();
 		if (hookCandidate.trim().length < 8) {
 			hookNotice = 'Write a hook of at least 8 characters.';
+			notify('warning', 'Hook too short', 'Write a hook of at least 8 characters.');
 			return;
 		}
 		addHook(hookCandidate, hookSource || store.sources[0]?.id || 'brief', '--:--');
 		hookNotice = 'Hook added and scored.';
+		notify('success', 'Hook added', 'The hook is scored and ranked with your other candidates.');
 		hookCandidate = '';
 	}
 
@@ -288,14 +338,17 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 		const plat = store.platforms.find((p) => p.id === pubPlatform && p.connected) ?? connectedPlatforms[0];
 		if (!asset) {
 			pubNotice = 'Approve or render an asset first, then schedule it here.';
+			notify('warning', 'No approved asset', pubNotice);
 			return;
 		}
 		if (!plat) {
 			pubNotice = 'Connect a platform first.';
+			notify('warning', 'No connected platform', pubNotice);
 			return;
 		}
 		const post = schedulePost(asset.id, plat.name, pubWhen.replace('T', ' '));
 		pubNotice = `Queued "${asset.name}" for ${plat.name}: ${post.status.replace('_', ' ')}.`;
+		notify('success', 'Post queued', `${asset.name} → ${plat.name} (${post.status.replace('_', ' ')}).`);
 	}
 
 	async function downloadPostKit(postId: string) {
@@ -305,6 +358,7 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 		const campaign = store.campaigns.find((c) => c.id === asset?.campaignId) ?? store.campaigns[0];
 		const kit = `E-WIN publish kit\n=================\nAsset: ${post.asset}\nPlatform: ${post.platform}\nScheduled: ${post.when}\nStatus: ${post.status}\nCampaign: ${campaign?.name ?? 'n/a'}\nFranchise: ${campaign?.franchise ?? 'n/a'}\nHook: ${asset?.hook ?? 'n/a'}\nCTA: ${store.preferences.cta}\nRights: ${asset?.status === 'approved' ? 'cleared for export' : 'pending approval'}\n\nAttach the media file separately from section 04.\n`;
 		downloadBlob(new Blob([kit], { type: 'text/plain' }), `${post.asset.replace(/\.[^.]+$/, '')}-publish-kit.txt`);
+		notify('success', 'Publish kit downloaded', post.platform);
 	}
 
 	const maxSectionLabel: Record<string, string> = {
@@ -321,6 +375,7 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 			franchise: store.preferences.franchise
 		});
 		outputNotice = `Created campaign "${newCampaign.name}" (ID: ${newCampaign.id}).`;
+		notify('success', 'Campaign created', `"${newCampaign.name}" is ready in Production settings.`);
 	}
 </script>
 
@@ -477,8 +532,8 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 	</div>
 
 	<div class="mt-4 glass rounded-2xl overflow-hidden">
-		<div class="overflow-x-auto">
-			<table class="w-full text-sm min-w-[760px]">
+		<div class="hidden md:block overflow-x-auto">
+			<table class="w-full text-sm min-w-[680px]">
 				<thead class="bg-white/5 text-[var(--color-muted)] text-xs">
 					<tr>
 						<th class="text-left px-4 py-3 font-medium w-10">Use</th>
@@ -548,6 +603,61 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 					{/each}
 				</tbody>
 			</table>
+		</div>
+		<div class="md:hidden p-3 space-y-3">
+			{#each store.sources as s (s.id)}
+				<article class="p-3 rounded-xl bg-white/5 border border-[var(--color-line)] space-y-2.5">
+					<div class="flex items-start gap-3">
+						<input
+							type="checkbox"
+							aria-label="Use source {s.title}"
+							checked={store.preferences.selectedSourceIds.includes(s.id)}
+							onchange={(e) => toggleSourceSelection(s.id, e.currentTarget.checked)}
+							class="mt-1 accent-[#36D65C] h-5 w-5 shrink-0"
+						/>
+						<div class="min-w-0 flex-1">
+							<div class="font-medium text-sm break-words">{s.title}</div>
+							<div class="text-xs text-[var(--color-muted)] mt-0.5">{s.type === 'url' ? 'Link' : s.type === 'licensed' ? 'Licensed' : 'Upload'} · {s.platform}{s.seed ? ' · sample' : ''}</div>
+						</div>
+						{#if (s.kind === 'image' && s.blobId) || s.posterBlobId}
+							<div class="h-12 w-9 shrink-0 rounded-lg overflow-hidden border border-[var(--color-line)] bg-[#07110C]">
+								<MediaPreview blobId={s.kind === 'image' ? s.blobId : s.posterBlobId} type="image" label={s.title} />
+							</div>
+						{/if}
+					</div>
+					<div class="text-xs text-[var(--color-muted)] break-words">
+						{describeSource(s)}
+						{#if s.transcriptText}
+							<div class="mt-1 text-[#36D65C]">Transcript: {s.transcriptText.slice(0, 90)}{s.transcriptText.length > 90 ? '…' : ''}</div>
+						{/if}
+					</div>
+					{#if transcriptEditId === s.id}
+						<div>
+							<label for={'m-transcript-' + s.id} class="sr-only">Transcript text for {s.title}</label>
+							<textarea id={'m-transcript-' + s.id} rows="4" bind:value={transcriptDraft} placeholder="Paste what is said in the source, or the text of the page." class="w-full px-3 py-2 rounded-lg bg-white/5 border border-[var(--color-line)] text-xs text-[#EAF5EE] placeholder:text-[var(--color-muted)]"></textarea>
+							<div class="flex gap-2 mt-1.5">
+								<button type="button" onclick={() => saveTranscript(s.id)} class="px-2.5 py-1.5 rounded-lg bg-[#0B8F45]/40 border border-[#36D65C]/40 text-[#36D65C] text-xs">Save transcript</button>
+								<button type="button" onclick={() => (transcriptEditId = '')} class="px-2.5 py-1.5 rounded-lg glass text-xs">Cancel</button>
+							</div>
+						</div>
+					{/if}
+					<div class="flex flex-wrap items-end gap-2">
+						<div class="flex-1 min-w-[140px]">
+							<label class="sr-only" for={'m-rights-' + s.id}>Rights status for {s.title}</label>
+							<select
+								id={'m-rights-' + s.id}
+								value={s.rights}
+								onchange={(e) => setSourceRights(s.id, e.currentTarget.value as Source['rights'])}
+								class="w-full text-xs px-2 py-1.5 rounded-lg border {rightsColor[s.rights]} bg-[#07110C]"
+							>
+								{#each rightsOptions as r}<option value={r}>{r.replace('_', ' ')}</option>{/each}
+							</select>
+						</div>
+						<button type="button" onclick={() => startTranscriptEdit(s)} class="text-xs text-[#36D65C] hover:underline px-1.5 py-1.5">{s.transcriptText ? 'Edit transcript' : 'Add transcript'}</button>
+						<button type="button" onclick={() => removeSourceRow(s.id)} class="text-xs text-red-300 hover:underline px-1.5 py-1.5">Remove</button>
+					</div>
+				</article>
+			{/each}
 		</div>
 		{#if store.sources.length === 0}
 			<div class="p-6 text-center text-sm text-[var(--color-muted)]">No sources yet. Upload a file or add a link above.</div>
@@ -895,11 +1005,11 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 					<div class="mt-3 pt-3 border-t border-[var(--color-line)] flex flex-wrap items-center gap-2">
 						<button type="button" onclick={() => downloadAsset(a)} class="px-3 py-1.5 rounded-lg bg-[#0B8F45]/30 border border-[#36D65C]/40 text-[#36D65C] text-xs font-medium hover:bg-[#0B8F45]/45">Download file</button>
 						{#if a.status === 'approved'}
-							<button type="button" onclick={() => setAssetStatus(a.id, 'rejected')} class="px-3 py-1.5 rounded-lg glass text-xs text-red-300 hover:bg-white/10">Revoke</button>
+							<button type="button" onclick={() => changeAssetStatus(a, 'rejected')} class="px-3 py-1.5 rounded-lg glass text-xs text-red-300 hover:bg-white/10">Revoke</button>
 						{:else if a.status !== 'rejected'}
-							<button type="button" onclick={() => setAssetStatus(a.id, 'approved')} class="px-3 py-1.5 rounded-lg glass text-xs hover:bg-white/10">Approve</button>
+							<button type="button" onclick={() => changeAssetStatus(a, 'approved')} class="px-3 py-1.5 rounded-lg glass text-xs hover:bg-white/10">Approve</button>
 						{:else}
-							<button type="button" onclick={() => setAssetStatus(a.id, 'qc_pending')} class="px-3 py-1.5 rounded-lg glass text-xs hover:bg-white/10">Restore</button>
+							<button type="button" onclick={() => changeAssetStatus(a, 'qc_pending')} class="px-3 py-1.5 rounded-lg glass text-xs hover:bg-white/10">Restore</button>
 						{/if}
 					</div>
 				</div>
@@ -926,7 +1036,7 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 				<h3 class="font-display font-semibold">Hook lab — edit and rescore</h3>
 				<p class="text-xs text-[var(--color-muted)] mt-0.5">Scores rank candidates from 0 to 1 on curiosity, clarity, surprise, relevance and context. They are a guide, not a guarantee of reach.</p>
 			</div>
-			<button type="button" onclick={() => { rescoreHooks(); hookNotice = 'All hooks rescored.'; }} class="px-3 py-1.5 rounded-lg glass text-xs hover:bg-white/10">Rescore all</button>
+			<button type="button" onclick={() => { rescoreHooks(); hookNotice = 'All hooks rescored.'; notify('success', 'Hooks rescored', 'The ranked list now uses your latest candidates.'); }} class="px-3 py-1.5 rounded-lg glass text-xs hover:bg-white/10">Rescore all</button>
 		</div>
 		{#if hookNotice}<div role="status" class="mb-3 px-3 py-2 rounded-lg bg-[#0B8F45]/20 border border-[#36D65C]/30 text-xs text-[#36D65C]">{hookNotice}</div>{/if}
 		<div class="grid lg:grid-cols-2 gap-3">
@@ -978,7 +1088,7 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 				{#each store.platforms as p (p.id)}
 					<li class="flex items-center justify-between px-3 py-2 rounded-lg bg-white/5">
 						<span>{p.name} <span class="text-xs {p.connected ? 'text-[#36D65C]' : 'text-[var(--color-muted)]'}">· {p.connected ? 'Connected' : 'Not connected'}</span></span>
-						<button type="button" onclick={() => togglePlatform(p.id)} class="text-xs px-2.5 py-1 rounded-lg glass hover:bg-white/10">{p.connected ? 'Disconnect' : 'Connect'}</button>
+						<button type="button" onclick={() => togglePlatformNotice(p.id)} class="text-xs px-2.5 py-1 rounded-lg glass hover:bg-white/10">{p.connected ? 'Disconnect' : 'Connect'}</button>
 					</li>
 				{/each}
 			</ul>
@@ -1031,10 +1141,10 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 							<span class="flex flex-wrap items-center gap-2">
 								<span class="text-xs px-2 py-0.5 rounded-full border border-[var(--color-line)] {p.status === 'scheduled' ? 'text-[#36D65C]' : 'text-yellow-300'}">{p.status.replace('_', ' ')}</span>
 								{#if p.status === 'awaiting_approval'}
-									<button type="button" onclick={() => approvePost(p.id)} class="text-xs text-[#36D65C] hover:underline">Approve</button>
+									<button type="button" onclick={() => approveQueuedPost(p.id)} class="text-xs text-[#36D65C] hover:underline">Approve</button>
 								{/if}
 								<button type="button" onclick={() => downloadPostKit(p.id)} class="text-xs text-[#EAF5EE] hover:text-[#36D65C] hover:underline">Publish kit</button>
-								<button type="button" onclick={() => removePost(p.id)} class="text-xs text-red-300 hover:underline">Remove</button>
+								<button type="button" onclick={() => removeQueuedPost(p.id)} class="text-xs text-red-300 hover:underline">Remove</button>
 							</span>
 						</li>
 					{/each}

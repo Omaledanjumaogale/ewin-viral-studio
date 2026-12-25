@@ -30,8 +30,8 @@
 		</div>
 	</div>
 
-	<div class="flex items-center justify-center p-6">
-		<div class="w-full max-w-md glass-strong rounded-2xl p-8">
+	<div class="flex items-center justify-center p-4 sm:p-6">
+		<div class="w-full max-w-md glass-strong rounded-2xl p-5 sm:p-8">
 			<div class="lg:hidden flex items-center gap-3 mb-6">
 				<div class="h-10 w-10 rounded-xl bg-gradient-to-br from-[#36D65C] to-[#0B8F45] grid place-items-center font-display font-bold text-[#07110C]">EW</div>
 				<span class="font-display font-semibold">E-WIN Viral Studio</span>

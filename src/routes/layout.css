@@ -24,6 +24,38 @@ html, body {
   color: #EAF5EE;
 }
 
+/* Never let one wide child create a page-level horizontal scroll on phones. */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+body {
+  overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
+}
+
+img, video, canvas, svg {
+  max-width: 100%;
+}
+
+button, a, input, select, textarea, summary, label {
+  touch-action: manipulation;
+}
+
+/* Comfortable touch targets on small screens. */
+@media (max-width: 640px) {
+  button, a, select, summary {
+    min-height: 2.25rem;
+  }
+  input, select, textarea {
+    font-size: 16px !important;
+  }
+  .perspective-card:hover {
+    transform: none;
+    box-shadow: none;
+  }
+}
+
 /* Optional deeper dark theme toggled from the studio header. */
 html.dark {
   --color-muted: #8ab9b5;
@@ -42,6 +74,7 @@ html.dark body {
 body {
   font-family: var(--font-sans);
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 /* Let grid children shrink so wide tables or long text scroll inside cards instead of widening the page. */

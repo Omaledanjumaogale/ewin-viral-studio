@@ -59,6 +59,14 @@
 		</aside>
 
 		<div class="min-w-0">
+			<details class="lg:hidden glass rounded-xl mb-6 px-4 py-3">
+				<summary class="cursor-pointer text-sm font-medium text-[#EAF5EE]">On this page</summary>
+				<nav class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-1 text-sm" aria-label="Guide contents on mobile">
+					{#each toc as item}
+						<a href={item.href} class="block px-2.5 py-2 rounded-lg text-[var(--color-muted)] hover:text-[#36D65C] hover:bg-white/5">{item.label}</a>
+					{/each}
+				</nav>
+			</details>
 			<div class="mb-8">
 				<div class="text-xs uppercase tracking-widest text-[#36D65C] mb-2">Software guide</div>
 				<h1 class="font-display text-3xl sm:text-4xl font-bold leading-tight">How to use E-WIN Viral Studio</h1>
@@ -147,7 +155,7 @@
 				</div>
 				<div class="mt-4">
 					<h3 class="font-display font-semibold text-sm">What each rights status means</h3>
-					<div class="mt-2 overflow-x-auto">
+					<div class="hidden sm:block mt-2 overflow-x-auto">
 						<table class="w-full text-xs sm:text-sm">
 							<thead class="text-[var(--color-muted)]"><tr><th class="text-left py-2 pr-4">Status</th><th class="text-left py-2 pr-4">Meaning</th><th class="text-left py-2">Example</th></tr></thead>
 							<tbody>
@@ -160,6 +168,15 @@
 								{/each}
 							</tbody>
 						</table>
+					</div>
+					<div class="sm:hidden mt-2 space-y-2 text-xs">
+						{#each rightsRows as row}
+							<div class="p-3 rounded-xl bg-white/5 border border-[var(--color-line)]">
+								<div class="font-mono text-[#36D65C]">{row[0]}</div>
+								<p class="mt-1 text-[var(--color-muted)]"><strong class="text-[#EAF5EE]">Meaning:</strong> {row[1]}</p>
+								<p class="mt-1 text-[var(--color-muted)]"><strong class="text-[#EAF5EE]">Example:</strong> {row[2]}</p>
+							</div>
+						{/each}
 					</div>
 				</div>
 				<div class="mt-4 p-3 rounded-xl bg-[#07110C]/70 border border-[var(--color-line)] text-xs text-[var(--color-muted)]">
@@ -174,7 +191,7 @@
 				<div class="text-xs font-mono text-[#36D65C]">SECTION 02</div>
 				<h2 class="font-display text-2xl font-bold mt-1">Production settings — every field explained</h2>
 				<p class="text-sm text-[var(--color-muted)] mt-2">Fill in section 02 once per production. All values are saved in this browser as you change them. The table shows where each field is and a good example.</p>
-				<div class="mt-4 overflow-x-auto">
+				<div class="hidden md:block mt-4 overflow-x-auto">
 					<table class="w-full text-xs sm:text-sm min-w-[640px]">
 						<thead class="text-[var(--color-muted)]"><tr><th class="text-left py-2 pr-4">Field</th><th class="text-left py-2 pr-4">What it means</th><th class="text-left py-2">Example input</th></tr></thead>
 						<tbody>
@@ -187,6 +204,15 @@
 							{/each}
 						</tbody>
 					</table>
+				</div>
+				<div class="md:hidden mt-4 space-y-2 text-xs">
+					{#each fieldGuide as row}
+						<div class="p-3 rounded-xl bg-white/5 border border-[var(--color-line)]">
+							<div class="font-medium text-[#EAF5EE]">{row[0]}</div>
+							<p class="mt-1 text-[var(--color-muted)]">{row[1]}</p>
+							<p class="mt-1 text-[var(--color-muted)]"><strong class="text-[#36D65C]">Example:</strong> {row[2]}</p>
+						</div>
+					{/each}
 				</div>
 				<div class="mt-4">
 					<h3 class="font-display font-semibold text-sm">Which pipeline should I choose?</h3>
@@ -337,7 +363,7 @@
 					<div class="font-display font-semibold text-lg">Ready to try it?</div>
 					<p class="text-sm text-[var(--color-muted)] mt-1">Open the dashboard, check the sample sources and press run to see every step.</p>
 				</div>
-				<a href="/studio" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm whitespace-nowrap">Open workflow dashboard →</a>
+				<a href="/studio" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm sm:whitespace-nowrap text-center">Open workflow dashboard →</a>
 			</div>
 		</div>
 	</div>
