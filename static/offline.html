@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<meta name="theme-color" content="#07110C" />
+		<title>Offline · E-WIN Viral Studio</title>
+		<style>
+			* { box-sizing: border-box; }
+			html, body { margin: 0; min-height: 100%; }
+			body {
+				font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+				background: radial-gradient(1200px 800px at 20% -10%, #0d2a1a 0%, #07110c 60%);
+				color: #eaf5ee;
+				min-height: 100vh;
+				display: grid;
+				place-items: center;
+				padding: 24px;
+			}
+			.card {
+				width: 100%;
+				max-width: 420px;
+				background: linear-gradient(180deg, rgba(11, 143, 69, 0.18), rgba(7, 59, 37, 0.25));
+				border: 1px solid rgba(54, 214, 92, 0.28);
+				border-radius: 20px;
+				padding: 24px;
+				text-align: center;
+			}
+			.badge {
+				height: 48px;
+				width: 48px;
+				margin: 0 auto 14px;
+				border-radius: 14px;
+				background: linear-gradient(135deg, #36d65c, #0b8f45);
+				color: #07110c;
+				font-weight: 800;
+				display: grid;
+				place-items: center;
+				font-size: 18px;
+			}
+			h1 { font-size: 22px; margin: 0 0 8px; }
+			p { margin: 0 0 16px; color: #a7b2aa; font-size: 14px; line-height: 1.55; }
+			button, a {
+				display: inline-block;
+				padding: 10px 18px;
+				border-radius: 12px;
+				font-size: 14px;
+				font-weight: 600;
+				text-decoration: none;
+				cursor: pointer;
+				border: 0;
+				margin: 4px;
+			}
+			button { background: linear-gradient(90deg, #0b8f45, #36d65c); color: #07110c; }
+			a { background: rgba(255, 255, 255, 0.06); color: #eaf5ee; border: 1px solid rgba(54, 214, 92, 0.25); }
+		</style>
+	</head>
+	<body>
+		<main class="card">
+			<div class="badge">EW</div>
+			<h1>You are offline</h1>
+			<p>E-WIN Viral Studio needs a connection for this page. Pages you already opened still work from the saved copy.</p>
+			<button type="button" onclick="location.reload()">Try again</button>
+			<a href="/studio">Open saved Studio</a>
+		</main>
+	</body>
+</html>
