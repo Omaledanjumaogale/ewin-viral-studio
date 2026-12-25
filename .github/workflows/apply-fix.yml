@@ -1,0 +1,26 @@
+name: apply-select-fix
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/patch.b64'
+      - '.github/workflows/apply-fix.yml'
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply studio selector patch
+        run: |
+          base64 --decode .github/patch.b64 > /tmp/select-fix.patch
+          git apply --verbose /tmp/select-fix.patch
+          git config user.name "FreeAI"
+          git config user.email "agent@freeai.local"
+          git rm -q .github/patch.b64 .github/workflows/apply-fix.yml
+          git add src/routes/studio/+page.svelte
+          git commit -m "fix(studio): prevent pipeline selector from causing mobile horizontal overflow"
+          git push origin HEAD:main
