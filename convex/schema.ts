@@ -9,7 +9,8 @@ export default defineSchema({
 		audience: v.string(),
 		franchise: v.string(),
 		assets: v.number(),
-		created: v.string()
+		created: v.string(),
+		ownerEmail: v.optional(v.string())
 	}),
 	sources: defineTable({
 		title: v.string(),
@@ -44,6 +45,27 @@ export default defineSchema({
 	auditEvents: defineTable({
 		ts: v.string(),
 		action: v.string(),
-		detail: v.string()
-	})
+		detail: v.string(),
+		actorEmail: v.optional(v.string())
+	}),
+	organizations: defineTable({
+		name: v.string(),
+		plan: v.string(),
+		seats: v.number(),
+		createdAt: v.string()
+	}),
+	brands: defineTable({
+		name: v.string(),
+		orgName: v.optional(v.string()),
+		createdAt: v.string()
+	}),
+	users: defineTable({
+		name: v.string(),
+		email: v.string(),
+		role: v.string(),
+		org: v.string(),
+		status: v.string(),
+		passwordHash: v.optional(v.string()),
+		createdAt: v.string()
+	}).index('by_email', ['email'])
 });
