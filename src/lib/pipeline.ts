@@ -103,19 +103,19 @@ export const pipelineChoices = [
 ];
 
 export function resolvePipelineKey(prefs: Preferences, sources: Source[]): string {
-	if (prefs.pipelineKey !== "auto" && PIPELINES[prefs.pipelineKey]) return prefs.pipelineKey;
-	// Use only the user-selected sources when a preferences-driven subset is defined,
-	// otherwise fall back to the full source list (this ensures the auto-pick logic
-	// respects the user’s explicit choices and ignores seed-only entries).
+	if (prefs.pipelineKey !== 'auto' && PIPELINES[prefs.pipelineKey]) return prefs.pipelineKey;
+	// Use only the selected sources when a selection exists, so auto-pick follows
+	// the user's explicit choices and ignores unselected or sample entries.
 	const effectiveSources = prefs.selectedSourceIds?.length
 		? sources.filter((s) => prefs.selectedSourceIds.includes(s.id))
 		: sources;
-	const kinds = new Set(effectiveSources.map((s) => s.kind ?? (s.type === "url" ? "link" : "document")));
+	const kinds = new Set(effectiveSources.map((s) => s.kind ?? (s.type === 'url' ? 'link' : 'document')));
+	if (prefs.objective === 'Audio-to-content' || (kinds.has('audio') && !kinds.has('video') && !kinds.has('image'))) return 'E';
 	if (prefs.objective === 'Repackaging from master') return 'G';
 	if (kinds.has('audio') && kinds.has('video')) return 'E';
-	if (sources.length >= 2 && kinds.has('document') && !kinds.has('image')) return 'C';
-	if (sources.length === 1 && (kinds.has('video') || kinds.has('image'))) return 'B';
-	if (sources.length >= 2 && kinds.has('video')) return 'F';
+	if (effectiveSources.length >= 2 && kinds.has('document') && !kinds.has('image')) return 'C';
+	if (effectiveSources.length === 1 && (kinds.has('video') || kinds.has('image'))) return 'B';
+	if (effectiveSources.length >= 2 && kinds.has('video')) return 'F';
 	if (prefs.variants >= 3) return 'D';
 	return 'A';
 }
