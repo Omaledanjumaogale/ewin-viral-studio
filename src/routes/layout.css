@@ -44,6 +44,11 @@ body {
   min-height: 100vh;
 }
 
+/* Let grid children shrink so wide tables or long text scroll inside cards instead of widening the page. */
+.grid > * {
+  min-width: 0;
+}
+
 .glass {
   background: linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.02));
   backdrop-filter: blur(14px);
