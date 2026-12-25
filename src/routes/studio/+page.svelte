@@ -455,14 +455,14 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 
 		<div class="glass rounded-2xl p-4 sm:p-5">
 			<h3 class="font-display font-semibold mb-3">Upload owned or licensed media</h3>
-			<div class="grid sm:grid-cols-[1fr_auto] gap-2 items-end">
+			<div class="grid grid-cols-1 gap-3">
 				<div>
 					<label for="src-file" class="text-xs text-[var(--color-muted)] mb-1 block">Video, audio, image, transcript or .srt/.vtt file</label>
 					<input id="src-file" type="file" accept="video/*,audio/*,image/*,.txt,.md,.srt,.vtt,.json" onchange={onUpload} disabled={uploadBusy} class="w-full text-sm text-[var(--color-muted)] file:mr-3 file:px-3 file:py-2 file:rounded-lg file:border-0 file:bg-[#0B8F45]/30 file:text-[#36D65C] file:text-sm" />
 				</div>
 				<div>
 					<label for="src-upload-rights" class="text-xs text-[var(--color-muted)] mb-1 block">Rights basis</label>
-					<select id="src-upload-rights" bind:value={uploadRights} class="px-3 py-2 rounded-lg bg-white/5 border border-[var(--color-line)] text-sm">
+					<select id="src-upload-rights" bind:value={uploadRights} class="w-full px-3 py-2 rounded-lg bg-white/5 border border-[var(--color-line)] text-sm">
 						<option value="cleared">I own it / I have a licence (cleared)</option>
 						<option value="pending_review">I need to confirm permission</option>
 						<option value="licensed">Licensed library file</option>
