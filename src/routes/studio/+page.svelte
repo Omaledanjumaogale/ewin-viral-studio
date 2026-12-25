@@ -58,17 +58,21 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 	const exampleCtas = ['Learn more at ewinproject.org', 'Start your free E-WIN skill check', 'Join the E-WIN community today'];
 
 	const pipelineEmoji: Record<string, string> = { A: '🌀', B: '📹', C: '📊', D: '🧪', E: '🎤', F: '📽️', G: '🖼️' };
-	let darkMode = $state(false);
+	let lightMode = $state(false);
 
 	onMount(() => {
-		darkMode = document.documentElement.classList.contains('dark');
+		lightMode = document.documentElement.classList.contains('light');
 	});
 
-	function toggleDarkMode() {
-		darkMode = !darkMode;
-		document.documentElement.classList.toggle('dark', darkMode);
+	function toggleTheme() {
+		lightMode = !lightMode;
+		document.documentElement.classList.toggle('light', lightMode);
+		document.documentElement.classList.remove('dark');
+		const meta = document.querySelector('meta[name="theme-color"]');
+		if (meta) meta.setAttribute('content', lightMode ? '#F2F8F4' : '#07110C');
 		try {
-			localStorage.setItem('darkMode', darkMode ? 'true' : 'false');
+			localStorage.setItem('lightMode', lightMode ? 'true' : 'false');
+			localStorage.removeItem('darkMode');
 		} catch {
 			// storage may be blocked; the theme still changes for this visit
 		}
@@ -387,14 +391,22 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 	</div>
 	<button
 		type="button"
-		class="p-2 rounded-lg glass hover:bg-white/10 transition-colors shrink-0"
-		aria-label="Toggle dark mode"
-		aria-pressed={darkMode}
-		onclick={toggleDarkMode}
+		class="p-2 rounded-lg glass hover:bg-white/10 transition-colors shrink-0 text-gray-300"
+		aria-label={lightMode ? 'Switch to dark theme' : 'Switch to light theme'}
+		title={lightMode ? 'Switch to dark theme' : 'Switch to light theme'}
+		aria-pressed={lightMode}
+		onclick={toggleTheme}
 	>
-		<svg class="w-5 h-5 fill-current text-gray-300" viewBox="0 0 24 24" aria-hidden="true">
-			<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79zM10 8L8.59 6.61 13.17 12l-4.58 5.39a1 1 0 0 0 0 1.42 1 1 0 0 0 .71.31l3.19-2.14a1 1 0 0 1 1.42 0z" />
-		</svg>
+		{#if lightMode}
+			<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+				<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+			</svg>
+		{:else}
+			<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+				<circle cx="12" cy="12" r="4" />
+				<path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+			</svg>
+		{/if}
 	</button>
 </div>
 

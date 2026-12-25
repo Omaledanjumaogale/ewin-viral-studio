@@ -16,6 +16,19 @@
 		<link rel="preconnect" href="https://fonts.googleapis.com" />
 		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 		<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+		<script>
+			// Apply the saved light theme before first paint so the page never flashes dark.
+			try {
+				var lm = localStorage.getItem('lightMode');
+				if (lm === 'true' || (lm === null && localStorage.getItem('darkMode') === 'true')) {
+					document.documentElement.classList.add('light');
+					var m = document.querySelector('meta[name="theme-color"]');
+					if (m) m.setAttribute('content', '#F2F8F4');
+				} else {
+					document.documentElement.classList.remove('light');
+				}
+			} catch (e) {}
+		</script>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">

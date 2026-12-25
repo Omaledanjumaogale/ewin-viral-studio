@@ -16,7 +16,11 @@
 
 	onMount(() => {
 		try {
-			if (localStorage.getItem('darkMode') === 'true') document.documentElement.classList.add('dark');
+			const saved = localStorage.getItem('lightMode');
+			document.documentElement.classList.remove('dark');
+			if (saved === 'true' || (saved === null && localStorage.getItem('darkMode') === 'true')) {
+				document.documentElement.classList.add('light');
+			}
 		} catch {
 			// storage may be blocked; keep the default theme
 		}
