@@ -349,8 +349,8 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 			<a href="#{sec.id}" class="px-3 py-1.5 rounded-lg glass text-xs hover:bg-white/10"><span class="font-mono text-[#36D65C] mr-1">{sec.n}</span>{sec.label}</a>
 		{/each}
 	</nav>
-	<div class="flex flex-wrap items-center gap-2">
-		<select bind:value={store.preferences.pipelineKey} class="rounded-lg border border-[var(--color-line)] px-3 py-2 bg-white/5 text-sm" aria-label="Select pipeline">
+	<div class="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
+		<select bind:value={store.preferences.pipelineKey} class="w-full sm:w-auto sm:max-w-[420px] min-w-0 rounded-lg border border-[var(--color-line)] px-3 py-2 bg-white/5 text-sm" aria-label="Select pipeline">
 			<option value="auto">Auto</option>
 			{#each pipelineChoices as choice}
 				<option value={choice.value}>{choice.label} {pipelineEmoji[choice.value] ?? ''}</option>
