@@ -24,6 +24,21 @@ html, body {
   color: #EAF5EE;
 }
 
+/* Optional deeper dark theme toggled from the studio header. */
+html.dark {
+  --color-muted: #8ab9b5;
+  --color-line: rgba(109, 213, 202, 0.24);
+  --color-ewin-bright: #6dd5ca;
+}
+html.dark body {
+  background: radial-gradient(1200px 800px at 20% -10%, #0a1f18 0%, #0b1a12 60%);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-ewin-bright);
+  outline-offset: 2px;
+}
+
 body {
   font-family: var(--font-sans);
   min-height: 100vh;
@@ -33,6 +48,10 @@ body {
   background: linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.02));
   backdrop-filter: blur(14px);
   border: 1px solid rgba(54,214,92,0.16);
+  transition: background 0.2s ease;
+}
+.glass:hover {
+  background: rgba(255,255,255,0.10);
 }
 
 .glass-strong {
