@@ -13,9 +13,12 @@
 			<h1 class="font-display text-2xl font-bold mt-1">Welcome, Super Admin</h1>
 			<div class="text-xs text-[var(--color-muted)] mt-1">{data.admin.email} · role: {data.admin.role}</div>
 		</div>
-		<form method="POST" action="/admin/logout">
-			<button type="submit" class="px-4 py-2 rounded-lg glass text-sm hover:bg-white/5">Sign out</button>
-		</form>
+		<div class="flex flex-wrap items-center gap-2">
+			<a href="/admin/marketplace" class="px-4 py-2 rounded-lg glass text-sm hover:bg-white/5">Marketplace console</a>
+			<form method="POST" action="/admin/logout">
+				<button type="submit" class="px-4 py-2 rounded-lg glass text-sm hover:bg-white/5">Sign out</button>
+			</form>
+		</div>
 	</div>
 	{@render children()}
 {/if}

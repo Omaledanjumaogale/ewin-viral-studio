@@ -13,7 +13,14 @@ export const byEmail = query({
 });
 
 export const create = mutation({
-	args: { name: v.string(), email: v.string(), role: v.string(), org: v.string(), passwordHash: v.optional(v.string()) },
+	args: {
+		name: v.string(),
+		email: v.string(),
+		role: v.string(),
+		org: v.string(),
+		accountType: v.optional(v.string()),
+		passwordHash: v.optional(v.string())
+	},
 	handler: async (ctx, args) => {
 		const email = args.email.trim().toLowerCase();
 		const existing = await ctx.db.query('users').withIndex('by_email', (q) => q.eq('email', email)).unique();
@@ -23,6 +30,7 @@ export const create = mutation({
 			email,
 			role: args.role,
 			org: args.org,
+			accountType: args.accountType,
 			status: 'active',
 			passwordHash: args.passwordHash,
 			createdAt: new Date().toISOString().slice(0, 10)

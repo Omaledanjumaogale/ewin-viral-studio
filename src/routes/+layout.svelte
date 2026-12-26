@@ -40,6 +40,9 @@
 	const appNav = [
 		{ href: '/', label: 'Home', icon: '⌂' },
 		{ href: '/studio', label: 'Workflow dashboard', icon: '◉' },
+		{ href: '/marketplace', label: 'Marketplace', icon: '◈' },
+		{ href: '/sell', label: 'Seller workspace', icon: '✦' },
+		{ href: '/workspace', label: 'My workspace', icon: '◎' },
 		{ href: '/guide', label: 'How to use', icon: '?' },
 		{ href: '/admin', label: 'Administration', icon: '⛨' }
 	];
@@ -57,6 +60,10 @@
 		'/': 'Home',
 		'/guide': 'How to use',
 		'/studio': 'Production dashboard',
+		'/marketplace': 'Marketplace',
+		'/sell': 'Seller workspace',
+		'/withdraw': 'Wallet & withdrawals',
+		'/workspace': 'My workspace',
 		'/admin': 'Administration'
 	};
 	const pageTitle = $derived(pageTitles[path] ?? path.replace('/', '').replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()));
@@ -136,6 +143,7 @@
 				<nav class="hidden md:flex items-center gap-1 text-sm" aria-label="Main navigation">
 					<a href="/" class="px-3 py-2 rounded-lg {path === '/' ? 'text-[#36D65C] bg-[#0B8F45]/20' : 'text-[var(--color-muted)] hover:text-[#EAF5EE]'}">Home</a>
 					<a href="/guide" class="px-3 py-2 rounded-lg {path === '/guide' ? 'text-[#36D65C] bg-[#0B8F45]/20' : 'text-[var(--color-muted)] hover:text-[#EAF5EE]'}">How to use</a>
+					<a href="/marketplace" class="px-3 py-2 rounded-lg text-[var(--color-muted)] hover:text-[#EAF5EE]">Marketplace</a>
 					<a href="/studio" class="px-3 py-2 rounded-lg text-[var(--color-muted)] hover:text-[#EAF5EE]">Workflow dashboard</a>
 					<a href="/admin" class="px-3 py-2 rounded-lg text-[var(--color-muted)] hover:text-[#EAF5EE]">Admin</a>
 					<a href="/login" class="px-3 py-2 rounded-lg text-[var(--color-muted)] hover:text-[#EAF5EE]">Sign in</a>
@@ -151,6 +159,7 @@
 				<nav class="md:hidden px-4 sm:px-5 pb-4 pt-1 space-y-1 border-t border-[var(--color-line)]" aria-label="Mobile navigation">
 					<a href="/" class="block px-3 py-2.5 rounded-lg text-sm text-[var(--color-muted)]" onclick={() => (menuOpen = false)}>Home</a>
 					<a href="/guide" class="block px-3 py-2.5 rounded-lg text-sm text-[var(--color-muted)]" onclick={() => (menuOpen = false)}>How to use</a>
+					<a href="/marketplace" class="block px-3 py-2.5 rounded-lg text-sm text-[var(--color-muted)]" onclick={() => (menuOpen = false)}>Marketplace</a>
 					<a href="/studio" class="block px-3 py-2.5 rounded-lg text-sm text-[#36D65C]" onclick={() => (menuOpen = false)}>Workflow dashboard</a>
 					<a href="/admin" class="block px-3 py-2.5 rounded-lg text-sm text-[var(--color-muted)]" onclick={() => (menuOpen = false)}>Administration</a>
 					<div class="pt-2 flex flex-wrap gap-2">
@@ -176,6 +185,7 @@
 				<div class="flex flex-wrap gap-x-4 gap-y-2">
 					<a href="/" class="hover:text-[#36D65C]">Home</a>
 					<a href="/guide" class="hover:text-[#36D65C]">How to use</a>
+					<a href="/marketplace" class="hover:text-[#36D65C]">Marketplace</a>
 					<a href="/studio" class="hover:text-[#36D65C]">Workflow dashboard</a>
 					<a href="/admin" class="hover:text-[#36D65C]">Administration</a>
 					<a href="https://ewinproject.org" target="_blank" rel="noreferrer" class="hover:text-[#36D65C]">ewinproject.org</a>
