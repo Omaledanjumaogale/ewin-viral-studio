@@ -2,16 +2,16 @@ import { redirect } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
 import { ConvexHttpClient } from 'convex/browser';
 import { anyApi } from 'convex/server';
+import { CONVEX_URL } from './lib/config';
 
 export const SESSION_COOKIE = 'ewin_session';
-const convexUrl = import.meta.env.VITE_CONVEX_URL as string | undefined;
 
 type ServerUser = { _id: string; name: string; email: string; role: string; org: string; accountType?: string; status?: string };
 
 async function getUserFromToken(token: string | undefined): Promise<ServerUser | null> {
-	if (!token || !convexUrl) return null;
+	if (!token) return null;
 	try {
-		const client = new ConvexHttpClient(convexUrl);
+		const client = new ConvexHttpClient(CONVEX_URL);
 		return (await client.query(anyApi.auth.me, { token })) as ServerUser | null;
 	} catch {
 		return null;

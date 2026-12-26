@@ -9,9 +9,9 @@
 	import NotificationCenter from '#lib/components/NotificationCenter.svelte';
 	import { notifier, initNotify, requestNotificationPermission, notify } from '#lib/notify.svelte';
 	import { pwa, initPwa, promptInstall } from '#lib/pwa.svelte';
+	import { CONVEX_URL } from '#lib/config';
 
-	const convexUrl = import.meta.env.VITE_CONVEX_URL as string | undefined;
-	if (convexUrl) setupConvex(convexUrl);
+	setupConvex(CONVEX_URL);
 	let { children } = $props();
 
 	onMount(() => {

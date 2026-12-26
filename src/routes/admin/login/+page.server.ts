@@ -3,6 +3,7 @@ import { ConvexHttpClient } from 'convex/browser';
 import { anyApi } from 'convex/server';
 import { SESSION_COOKIE } from '../../../hooks.server';
 import { errorMessage } from '#lib/marketplace';
+import { CONVEX_URL } from '#lib/config';
 
 export const actions = {
 	default: async ({ request, cookies, url }) => {
@@ -12,12 +13,8 @@ export const actions = {
 		if (!email || !password) {
 			return fail(400, { error: 'Enter your email and password.', email });
 		}
-		const convexUrl = import.meta.env.VITE_CONVEX_URL as string | undefined;
-		if (!convexUrl) {
-			return fail(503, { error: 'The Convex URL is not configured for this deployment.', email });
-		}
 		try {
-			const client = new ConvexHttpClient(convexUrl);
+			const client = new ConvexHttpClient(CONVEX_URL);
 			const result = (await client.action(anyApi.auth.login, { email, password })) as {
 				token: string;
 				user: { email: string; role: string };
