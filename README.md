@@ -28,23 +28,24 @@ Sample records ship with the app so the flow can be tried immediately. The first
 - Publishing prepares and tracks a queue and publish kits. Direct posting needs each platform's API credentials and OAuth approval.
 - Admin users, organizations, brands and policies live in browser state. Auth is a single super admin account.
 
+## Accounts, roles and authentication
+
+All accounts and sessions live in Convex (`convex/auth.ts`, `users`, `sessions`). Passwords are stored only as PBKDF2-SHA256 hashes. Signed-in users get a random session token stored in the `ewin_session` cookie and in the browser session storage.
+
+- **Client** — free account. Browse the marketplace, place orders, approve content and pay creators.
+- **Creator / business** — pays ₦10,000 per month to publish brands, uploads and offers. Earns 75% of each order.
+- **Super admin** — bypasses the subscription, keeps 100% of admin-executed orders and can open `/admin`.
+
+Public routes: `/login`, `/signup`, `/marketplace`, `/marketplace/brand/[id]`. Protected routes: `/workspace`, `/sell`, `/withdraw`, `/marketplace/order/[id]`, `/admin`, `/admin/marketplace`.
+
 ## Super admin access
 
 Open `/admin`. When signed out you are redirected to `/admin/login`.
 
 - Email: `Omaledanjumaogale@gmail.com`
-- Password: the super admin password configured for this deployment (not stored in the repository).
+- Password: the super admin password configured for this deployment.
 
-The server stores only a PBKDF2-SHA256 hash of the password (100,000 iterations, random salt). Sessions are signed with HMAC-SHA256 and stored in an HTTP-only, SameSite=Lax cookie for 8 hours.
-
-### Session signing secret
-
-The signing key is **not** in the code. It is read at runtime from the environment variable `ADMIN_SESSION_SECRET` through `src/env.ts` and `$app/env/private`.
-
-- **Cloudflare (production):** add a Worker **Secret** named `ADMIN_SESSION_SECRET` with 32+ random characters. Dashboard: Worker → Settings → Variables and Secrets → Add → Secret. CLI: `npx wrangler secret put ADMIN_SESSION_SECRET`.
-- **Local development:** set `ADMIN_SESSION_SECRET` in `.env` (copy `.env.example`).
-
-If the secret is missing or shorter than 16 characters, sign-in returns a clear setup error and existing sessions are rejected.
+Use the admin sign-in form to open `/admin`. The super admin can also open `/workspace` and use `/sell` like a creator. The super admin account is seeded in Convex with role `super_admin`.
 
 ## Development
 
@@ -80,8 +81,8 @@ Do not switch to `@sveltejs/adapter-cloudflare@10+` while using `wrangler deploy
 
 | Variable | Where to set it | Purpose |
 | --- | --- | --- |
-| `ADMIN_SESSION_SECRET` | Cloudflare Worker secret / local `.env` | Signs admin session cookies. Required for admin sign-in. |
-| `VITE_CONVEX_URL` | Cloudflare build variables / local `.env` | Optional Convex deployment URL. |
+| `VITE_CONVEX_URL` | Cloudflare build variables / local `.env` | Convex deployment URL. Required for accounts, marketplace, orders and admin. |
+| `ADMIN_SESSION_SECRET` | Optional | Legacy studio admin secret. No longer used for marketplace or admin sign-in. |
 
 ## Reference images
 

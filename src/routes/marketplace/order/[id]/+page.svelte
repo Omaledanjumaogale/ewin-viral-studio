@@ -3,11 +3,12 @@
 	import { page } from '$app/state';
 	import { useQuery, useMutation, useAction } from 'convex-svelte';
 	import { anyApi } from 'convex/server';
-	import { naira, readUser, statusLabel, statusClass, type SessionUser, errorMessage } from '#lib/marketplace';
+	import { naira, statusLabel, statusClass, type SessionUser, errorMessage } from '#lib/marketplace';
 
 	const api = anyApi;
 	const orderId = $derived(page.params.id);
-	const orderData = useQuery(api.marketplace.getOrder, () => ({ orderId }));
+	const token = $derived(page.data.sessionToken ?? '');
+	const orderData = useQuery(api.marketplace.getOrder, () => (orderId && token ? { orderId, token } : 'skip'));
 
 	const signMou = useMutation(api.marketplace.signMou);
 	const approveOrder = useMutation(api.marketplace.approveOrder);
@@ -15,7 +16,7 @@
 	const initializeOrderPayment = useAction(api.marketplace.initializeOrderPayment);
 	const verifyOrderPayment = useAction(api.marketplace.verifyOrderPayment);
 
-	let user = $state<SessionUser | null>(null);
+	const user = $derived((page.data.user as SessionUser | null) ?? null);
 	let signName = $state('');
 	let reason = $state('');
 	let error = $state('');
@@ -23,12 +24,11 @@
 	let busy = $state(false);
 
 	onMount(async () => {
-		user = readUser();
 		const params = new URLSearchParams(window.location.search);
 		const reference = params.get('reference') || params.get('trxref');
-		if (reference && user) {
+		if (reference && user && token) {
 			try {
-				await verifyOrderPayment({ orderId, reference, buyerEmail: user.email });
+				await verifyOrderPayment({ orderId, reference, token });
 				notice = 'Payment confirmed. The AI content engine is generating your content pack now.';
 			} catch (err) {
 				error = errorMessage(err, 'Payment verification failed.');
@@ -49,7 +49,7 @@
 		if (!user || !order) return;
 		busy = true;
 		try {
-			await signMou({ orderId, email: user.email, role, name: signName });
+			await signMou({ orderId, token, role, name: signName });
 			notice = `You signed the MOU as ${role}.`;
 			signName = '';
 		} catch (err) {
@@ -65,12 +65,12 @@
 		if (!user || !order) return;
 		busy = true;
 		try {
-			const init = await initializeOrderPayment({ orderId, buyerEmail: user.email });
+			const init = await initializeOrderPayment({ orderId, token });
 			if (init.configured && init.authorizationUrl) {
 				window.location.href = init.authorizationUrl;
 				return;
 			}
-			await verifyOrderPayment({ orderId, reference: init.reference, buyerEmail: user.email });
+			await verifyOrderPayment({ orderId, reference: init.reference, token });
 			notice = 'Test payment confirmed. The AI content engine is generating your content pack now.';
 		} catch (err) {
 			error = errorMessage(err, 'Payment could not be completed.');
@@ -84,7 +84,7 @@
 		if (!user || !order) return;
 		busy = true;
 		try {
-			await approveOrder({ orderId, buyerEmail: user.email });
+			await approveOrder({ orderId, token });
 			notice = 'Approved. The escrow funds have been released to the seller.';
 		} catch (err) {
 			error = errorMessage(err, 'Could not approve this delivery.');
@@ -98,7 +98,7 @@
 		if (!user || !order) return;
 		busy = true;
 		try {
-			await rejectOrder({ orderId, buyerEmail: user.email, reason });
+			await rejectOrder({ orderId, token, reason });
 			notice = 'Delivery rejected. The platform admin will review the order.';
 		} catch (err) {
 			error = errorMessage(err, 'Could not reject this delivery.');

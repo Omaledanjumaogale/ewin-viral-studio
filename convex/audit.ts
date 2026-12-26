@@ -1,9 +1,13 @@
 import { query, mutation } from './_generated/server';
 import { v } from 'convex/values';
+import { requireAdmin } from './lib/auth';
 
 export const list = query({
-	args: {},
-	handler: async (ctx) => ctx.db.query('auditEvents').order('desc').take(200)
+	args: { token: v.string() },
+	handler: async (ctx, args) => {
+		await requireAdmin(ctx, args.token);
+		return ctx.db.query('auditEvents').order('desc').take(200);
+	}
 });
 
 export const log = mutation({

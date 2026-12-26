@@ -15,6 +15,7 @@
 		</div>
 		<div class="flex flex-wrap items-center gap-2">
 			<a href="/admin/marketplace" class="px-4 py-2 rounded-lg glass text-sm hover:bg-white/5">Marketplace console</a>
+			<a href="/workspace" class="px-4 py-2 rounded-lg glass text-sm hover:bg-white/5">My workspace</a>
 			<form method="POST" action="/admin/logout">
 				<button type="submit" class="px-4 py-2 rounded-lg glass text-sm hover:bg-white/5">Sign out</button>
 			</form>

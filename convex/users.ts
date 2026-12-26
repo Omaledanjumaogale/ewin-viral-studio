@@ -1,18 +1,42 @@
-import { query, mutation } from './_generated/server';
-import { v } from 'convex/values';
+import { query, mutation, internalQuery, internalMutation } from './_generated/server';
+import { v, ConvexError } from 'convex/values';
+import { normalizeEmail, normalizeRole, publicUser, requireAdmin } from './lib/auth';
 
 export const list = query({
-	args: {},
-	handler: async (ctx) => ctx.db.query('users').order('desc').collect()
+	args: { token: v.string() },
+	handler: async (ctx, args) => {
+		await requireAdmin(ctx, args.token);
+		const users = await ctx.db.query('users').order('desc').collect();
+		return users.map(publicUser).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+	}
+});
+
+export const byIdInternal = internalQuery({
+	args: { id: v.id('users') },
+	handler: async (ctx, args) => ctx.db.get(args.id)
+});
+
+export const byEmailInternal = internalQuery({
+	args: { email: v.string() },
+	handler: async (ctx, args) =>
+		ctx.db
+			.query('users')
+			.withIndex('by_email', (q) => q.eq('email', normalizeEmail(args.email)))
+			.unique()
 });
 
 export const byEmail = query({
 	args: { email: v.string() },
-	handler: async (ctx, args) =>
-		ctx.db.query('users').withIndex('by_email', (q) => q.eq('email', args.email.toLowerCase())).unique()
+	handler: async (ctx, args) => {
+		const user = await ctx.db
+			.query('users')
+			.withIndex('by_email', (q) => q.eq('email', normalizeEmail(args.email)))
+			.unique();
+		return user ? publicUser(user) : null;
+	}
 });
 
-export const create = mutation({
+export const createInternal = internalMutation({
 	args: {
 		name: v.string(),
 		email: v.string(),
@@ -22,13 +46,16 @@ export const create = mutation({
 		passwordHash: v.optional(v.string())
 	},
 	handler: async (ctx, args) => {
-		const email = args.email.trim().toLowerCase();
-		const existing = await ctx.db.query('users').withIndex('by_email', (q) => q.eq('email', email)).unique();
-		if (existing) throw new Error('User already exists');
+		const email = normalizeEmail(args.email);
+		const existing = await ctx.db
+			.query('users')
+			.withIndex('by_email', (q) => q.eq('email', email))
+			.unique();
+		if (existing) throw new ConvexError('An account with this email already exists.');
 		return ctx.db.insert('users', {
 			name: args.name.trim(),
 			email,
-			role: args.role,
+			role: normalizeRole(args.role, email),
 			org: args.org,
 			accountType: args.accountType,
 			status: 'active',
@@ -38,12 +65,38 @@ export const create = mutation({
 	}
 });
 
+const ROLES = ['super_admin', 'creator', 'client'];
+
 export const setRole = mutation({
-	args: { id: v.id('users'), role: v.string() },
-	handler: async (ctx, args) => ctx.db.patch(args.id, { role: args.role })
+	args: { token: v.string(), id: v.id('users'), role: v.string() },
+	handler: async (ctx, args) => {
+		const { user: admin } = await requireAdmin(ctx, args.token);
+		const target = await ctx.db.get(args.id);
+		if (!target) throw new ConvexError('User not found');
+		if (normalizeEmail(target.email) === normalizeEmail(admin.email)) {
+			throw new ConvexError('You cannot change your own role.');
+		}
+		const role = args.role.trim().toLowerCase();
+		if (!ROLES.includes(role)) throw new ConvexError('Invalid role');
+		await ctx.db.patch(args.id, {
+			role,
+			accountType: role === 'client' ? 'client' : 'creator'
+		});
+		return { ok: true };
+	}
 });
 
 export const setStatus = mutation({
-	args: { id: v.id('users'), status: v.string() },
-	handler: async (ctx, args) => ctx.db.patch(args.id, { status: args.status })
+	args: { token: v.string(), id: v.id('users'), status: v.string() },
+	handler: async (ctx, args) => {
+		const { user: admin } = await requireAdmin(ctx, args.token);
+		const target = await ctx.db.get(args.id);
+		if (!target) throw new ConvexError('User not found');
+		if (normalizeEmail(target.email) === normalizeEmail(admin.email)) {
+			throw new ConvexError('You cannot disable your own account.');
+		}
+		const status = args.status === 'disabled' || args.status === 'suspended' ? args.status : 'active';
+		await ctx.db.patch(args.id, { status });
+		return { ok: true };
+	}
 });

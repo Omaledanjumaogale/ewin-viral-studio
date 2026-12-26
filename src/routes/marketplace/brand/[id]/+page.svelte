@@ -1,24 +1,20 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { useQuery, useMutation } from 'convex-svelte';
 	import { anyApi } from 'convex/server';
-	import { naira, readUser, statusLabel, type SessionUser, errorMessage } from '#lib/marketplace';
+	import { naira, statusLabel, type SessionUser, errorMessage } from '#lib/marketplace';
 
 	const api = anyApi;
 	const brandId = $derived(page.params.id);
-	const brand = useQuery(api.marketplace.getBrand, () => ({ brandId }));
+	const brand = useQuery(api.marketplace.getBrand, () => (brandId ? { brandId } : 'skip'));
 	const createOrder = useMutation(api.marketplace.createOrder);
 	const brandData = $derived(brand.data);
 
-	let user = $state<SessionUser | null>(null);
+	const user = $derived((page.data.user as SessionUser | null) ?? null);
+	const token = $derived(page.data.sessionToken ?? '');
 	let error = $state('');
 	let working = $state('');
-
-	onMount(() => {
-		user = readUser();
-	});
 
 	async function order(offer: any) {
 		error = '';
@@ -28,7 +24,7 @@
 		}
 		working = offer._id;
 		try {
-			const orderId = await createOrder({ offerId: offer._id, buyerEmail: user.email });
+			const orderId = await createOrder({ offerId: offer._id, token });
 			await goto(`/marketplace/order/${orderId}`);
 		} catch (err) {
 			error = errorMessage(err, 'Could not create the order.');

@@ -1,9 +1,11 @@
-import { action } from './_generated/server';
+import { action, internalMutation, mutation, query } from './_generated/server';
 import { v, ConvexError } from 'convex/values';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
+import { ADMIN_EMAIL, normalizeEmail, normalizeRole, publicUser, userForToken } from './lib/auth';
 
 const SALT = '4f88b5e750ac7ec0cf4722a1c5315000';
 const ITERATIONS = 100000;
+const SESSION_DAYS = 30;
 const encoder = new TextEncoder();
 
 async function hashPassword(password: string): Promise<string> {
@@ -35,6 +37,35 @@ function constantTimeEqual(a: string, b: string): boolean {
 	return diff === 0;
 }
 
+function newToken(): string {
+	const bytes = new Uint8Array(32);
+	crypto.getRandomValues(bytes);
+	return bytesToHex(bytes.buffer);
+}
+
+export const createSessionInternal = internalMutation({
+	args: { userId: v.id('users'), token: v.string(), expiresAt: v.number() },
+	handler: async (ctx, args) => {
+		await ctx.db.insert('sessions', {
+			userId: args.userId,
+			token: args.token,
+			createdAt: new Date().toISOString(),
+			expiresAt: args.expiresAt
+		});
+	}
+});
+
+export const deleteSessionInternal = internalMutation({
+	args: { token: v.string() },
+	handler: async (ctx, args) => {
+		const session = await ctx.db
+			.query('sessions')
+			.withIndex('by_token', (q) => q.eq('token', args.token))
+			.unique();
+		if (session) await ctx.db.delete(session._id);
+	}
+});
+
 export const signup = action({
 	args: {
 		name: v.string(),
@@ -44,35 +75,99 @@ export const signup = action({
 		accountType: v.optional(v.string())
 	},
 	handler: async (ctx, args) => {
-		if (args.password.length < 8) throw new ConvexError('Password must be at least 8 characters');
-		const email = args.email.trim().toLowerCase();
-		const existing = await ctx.runQuery(api.users.byEmail, { email });
-		if (existing) throw new ConvexError('User already exists');
+		const name = args.name.trim();
+		const email = normalizeEmail(args.email);
+		if (name.length < 2) throw new ConvexError('Enter your full name.');
+		if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ConvexError('Enter a valid email address.');
+		if (args.password.length < 8) throw new ConvexError('Password must be at least 8 characters.');
+		const existing = await ctx.runQuery(api.users.byEmailInternal, { email });
+		if (existing) throw new ConvexError('An account with this email already exists. Sign in instead.');
 		const accountType = args.accountType === 'client' ? 'client' : 'creator';
+		const role = normalizeRole(accountType === 'client' ? 'client' : 'creator', email);
+		const org = args.org?.trim() || (accountType === 'client' ? 'Client' : 'E-WIN Creator');
 		const passwordHash = await hashPassword(args.password);
-		await ctx.runMutation(api.users.create, {
-			name: args.name.trim(),
+		const userId = await ctx.runMutation(internal.users.createInternal, {
+			name,
 			email,
-			role: accountType === 'client' ? 'Client' : 'Creator',
-			org: args.org ?? (accountType === 'client' ? 'Client' : 'E-WIN HQ'),
+			role,
+			org,
 			accountType,
 			passwordHash
 		});
-		await ctx.runMutation(api.audit.log, { action: 'user.signup', detail: `New ${accountType} ${email}`, actorEmail: email });
-		return { ok: true, accountType };
+		const token = newToken();
+		const expiresAt = Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000;
+		await ctx.runMutation(internal.auth.createSessionInternal, { userId, token, expiresAt });
+		await ctx.runMutation(api.audit.log, { action: 'user.signup', detail: `New ${role} ${email}`, actorEmail: email });
+		const user = await ctx.runQuery(api.users.byIdInternal, { id: userId });
+		return { token, user: publicUser(user!) };
 	}
 });
 
 export const login = action({
 	args: { email: v.string(), password: v.string() },
 	handler: async (ctx, args) => {
-		const email = args.email.trim().toLowerCase();
-		const user = await ctx.runQuery(api.users.byEmail, { email });
-		if (!user || !user.passwordHash) return null;
+		const email = normalizeEmail(args.email);
+		const user = await ctx.runQuery(api.users.byEmailInternal, { email });
+		if (!user || !user.passwordHash) throw new ConvexError('Invalid email or password.');
 		const hash = await hashPassword(args.password);
-		if (!constantTimeEqual(hash, user.passwordHash)) return null;
-		if (user.status !== 'active') return null;
+		if (!constantTimeEqual(hash, user.passwordHash)) throw new ConvexError('Invalid email or password.');
+		if (user.status !== 'active') throw new ConvexError('This account is disabled. Contact the administrator.');
+		const token = newToken();
+		const expiresAt = Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000;
+		await ctx.runMutation(internal.auth.createSessionInternal, { userId: user._id, token, expiresAt });
 		await ctx.runMutation(api.audit.log, { action: 'user.login', detail: `Login ${email}`, actorEmail: email });
-		return { name: user.name, email: user.email, role: user.role, org: user.org, accountType: user.accountType ?? 'creator' };
+		return { token, user: publicUser(user) };
+	}
+});
+
+export const me = query({
+	args: { token: v.optional(v.string()) },
+	handler: async (ctx, args) => {
+		const user = await userForToken(ctx, args.token);
+		return user ? publicUser(user) : null;
+	}
+});
+
+export const logout = mutation({
+	args: { token: v.string() },
+	handler: async (ctx, args) => {
+		const session = await ctx.db
+			.query('sessions')
+			.withIndex('by_token', (q) => q.eq('token', args.token))
+			.unique();
+		if (session) await ctx.db.delete(session._id);
+		return { ok: true };
+	}
+});
+
+// One-time bootstrap for the super admin. Safe to call again: it ensures the
+// configured super admin account exists with the expected role and password.
+export const seedSuperAdmin = mutation({
+	args: { passwordHash: v.string() },
+	handler: async (ctx, args) => {
+		const existing = await ctx.db
+			.query('users')
+			.withIndex('by_email', (q) => q.eq('email', ADMIN_EMAIL))
+			.unique();
+		if (existing) {
+			await ctx.db.patch(existing._id, {
+				role: 'super_admin',
+				accountType: 'creator',
+				status: 'active',
+				passwordHash: args.passwordHash
+			});
+			return { ok: true, created: false };
+		}
+		await ctx.db.insert('users', {
+			name: 'E-WIN Super Admin',
+			email: ADMIN_EMAIL,
+			role: 'super_admin',
+			org: 'E-WIN HQ',
+			accountType: 'creator',
+			status: 'active',
+			passwordHash: args.passwordHash,
+			createdAt: new Date().toISOString().slice(0, 10)
+		});
+		return { ok: true, created: true };
 	}
 });

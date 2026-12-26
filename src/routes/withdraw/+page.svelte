@@ -1,20 +1,13 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { useQuery, useMutation } from 'convex-svelte';
 	import { anyApi } from 'convex/server';
-	import { naira, readUser, statusLabel, statusClass, type SessionUser, errorMessage } from '#lib/marketplace';
+	import { page } from '$app/state';
+	import { naira, statusLabel, statusClass, type SessionUser, errorMessage } from '#lib/marketplace';
 
 	const api = anyApi;
-	let user = $state<SessionUser | null>(null);
-	let ready = $state(false);
-
-	onMount(() => {
-		user = readUser();
-		ready = true;
-	});
-
-	const email = $derived(user?.email ?? '');
-	const wallet = useQuery(api.marketplace.wallet, () => (email ? { email } : 'skip'));
+	const user = $derived(page.data.user as SessionUser | null);
+	const token = $derived(page.data.sessionToken ?? '');
+	const wallet = useQuery(api.marketplace.wallet, () => (token ? { token } : 'skip'));
 	const requestWithdrawal = useMutation(api.marketplace.requestWithdrawal);
 
 	let form = $state({ amountNaira: 1000, bankName: '', accountNumber: '', accountName: '' });
@@ -30,7 +23,7 @@
 		busy = true;
 		try {
 			await requestWithdrawal({
-				userEmail: user.email,
+				token,
 				amountKobo: Math.round(Number(form.amountNaira) * 100),
 				bankName: form.bankName,
 				accountNumber: form.accountNumber,
@@ -51,9 +44,7 @@
 <div class="max-w-4xl mx-auto">
 	<a href="/sell" class="text-sm text-[var(--color-muted)] hover:text-[#36D65C]">← Back to seller workspace</a>
 
-	{#if !ready}
-		<p class="mt-4 text-sm text-[var(--color-muted)]">Loading wallet…</p>
-	{:else if !user}
+	{#if !user}
 		<div class="mt-4 glass-strong rounded-2xl p-6 max-w-lg">
 			<h1 class="font-display text-2xl font-bold">Wallet &amp; withdrawals</h1>
 			<p class="text-sm text-[var(--color-muted)] mt-2">Sign in to see your released funds and request a withdrawal.</p>

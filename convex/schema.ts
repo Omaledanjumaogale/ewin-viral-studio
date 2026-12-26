@@ -75,6 +75,14 @@ export default defineSchema({
 		passwordHash: v.optional(v.string()),
 		createdAt: v.string()
 	}).index('by_email', ['email']),
+	sessions: defineTable({
+		userId: v.id('users'),
+		token: v.string(),
+		createdAt: v.string(),
+		expiresAt: v.number()
+	})
+		.index('by_token', ['token'])
+		.index('by_user', ['userId']),
 	subscriptions: defineTable({
 		userEmail: v.string(),
 		plan: v.string(),

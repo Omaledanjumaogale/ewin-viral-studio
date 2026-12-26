@@ -1,11 +1,26 @@
-import { query, mutation, action, internalMutation } from './_generated/server';
-import type { QueryCtx, MutationCtx } from './_generated/server';
+import { query, mutation, action, internalMutation, internalQuery } from './_generated/server';
+import type { QueryCtx, MutationCtx, ActionCtx } from './_generated/server';
 import { v, ConvexError } from 'convex/values';
 import { api, internal } from './_generated/api';
+import { ADMIN_EMAIL, requireAdmin, requireUser } from './lib/auth';
 
+export { ADMIN_EMAIL };
 export const SUBSCRIPTION_KOBO = 1_000_000; // ₦10,000 in kobo
-export const ADMIN_EMAIL = 'omaledanjumaogale@gmail.com';
 export const COMMISSION_RATE = 0.25;
+
+async function actionUser(ctx: ActionCtx, token: string) {
+	const user = await ctx.runQuery(api.auth.me, { token });
+	if (!user) throw new ConvexError('Please sign in to continue.');
+	return user;
+}
+
+async function actionAdmin(ctx: ActionCtx, token: string) {
+	const user = await actionUser(ctx, token);
+	if (user.role !== 'super_admin' && user.email !== ADMIN_EMAIL) {
+		throw new ConvexError('Only the super admin can do this.');
+	}
+	return user;
+}
 
 function nowIso() {
 	return new Date().toISOString();
@@ -145,8 +160,11 @@ async function recomputeSellerAmounts(ctx: MutationCtx, orderId: string, release
 /* ------------------------------------------------------------------ */
 
 export const getSubscription = query({
-	args: { email: v.string() },
-	handler: async (ctx, args) => getSubscriptionStatus(ctx, args.email)
+	args: { token: v.string() },
+	handler: async (ctx, args) => {
+		const { email } = await requireUser(ctx, args.token);
+		return getSubscriptionStatus(ctx, email);
+	}
 });
 
 export const listMarketplaceBrands = query({
@@ -184,9 +202,9 @@ export const getBrand = query({
 });
 
 export const myBrands = query({
-	args: { email: v.string() },
+	args: { token: v.string() },
 	handler: async (ctx, args) => {
-		const email = args.email.trim().toLowerCase();
+		const { email } = await requireUser(ctx, args.token);
 		const brands = await ctx.db.query('brands').withIndex('by_owner', (q) => q.eq('ownerEmail', email)).order('desc').collect();
 		const result = [];
 		for (const brand of brands) {
@@ -199,9 +217,9 @@ export const myBrands = query({
 });
 
 export const myOrders = query({
-	args: { email: v.string() },
+	args: { token: v.string() },
 	handler: async (ctx, args) => {
-		const email = args.email.trim().toLowerCase();
+		const { email } = await requireUser(ctx, args.token);
 		const asBuyer = await ctx.db.query('orders').withIndex('by_buyer', (q) => q.eq('buyerEmail', email)).order('desc').collect();
 		const asSeller = await ctx.db.query('orders').withIndex('by_seller', (q) => q.eq('sellerEmail', email)).order('desc').collect();
 		const seen = new Set<string>();
@@ -215,7 +233,7 @@ export const myOrders = query({
 	}
 });
 
-export const getOrder = query({
+export const getOrderInternal = internalQuery({
 	args: { orderId: v.id('orders') },
 	handler: async (ctx, args) => {
 		const order = await ctx.db.get(args.orderId);
@@ -226,10 +244,25 @@ export const getOrder = query({
 	}
 });
 
-export const wallet = query({
-	args: { email: v.string() },
+export const getOrder = query({
+	args: { orderId: v.id('orders'), token: v.string() },
 	handler: async (ctx, args) => {
-		const email = args.email.trim().toLowerCase();
+		const { email, role } = await requireUser(ctx, args.token);
+		const order = await ctx.db.get(args.orderId);
+		if (!order) return null;
+		if (role !== 'super_admin' && order.buyerEmail !== email && order.sellerEmail !== email) {
+			throw new ConvexError('You do not have access to this order.');
+		}
+		const mou = await ctx.db.query('mouSignatures').withIndex('by_order', (q) => q.eq('orderId', args.orderId)).unique();
+		const brand = await ctx.db.get(order.brandId);
+		return { order, mou, brand };
+	}
+});
+
+export const wallet = query({
+	args: { token: v.string() },
+	handler: async (ctx, args) => {
+		const { email, role } = await requireUser(ctx, args.token);
 		const ledger = await ctx.db.query('ledger').withIndex('by_user', (q) => q.eq('userEmail', email)).order('desc').collect();
 		const withdrawals = await ctx.db.query('withdrawals').withIndex('by_user', (q) => q.eq('userEmail', email)).order('desc').collect();
 		let balanceKobo = 0;
@@ -242,13 +275,14 @@ export const wallet = query({
 				balanceKobo -= entry.amountKobo;
 			}
 		}
-		return { balanceKobo: Math.max(0, balanceKobo), earnedKobo, ledger, withdrawals, admin: email === ADMIN_EMAIL };
+		return { balanceKobo: Math.max(0, balanceKobo), earnedKobo, ledger, withdrawals, admin: role === 'super_admin' };
 	}
 });
 
 export const adminData = query({
-	args: {},
-	handler: async (ctx) => {
+	args: { token: v.string() },
+	handler: async (ctx, args) => {
+		await requireAdmin(ctx, args.token);
 		const orders = await ctx.db.query('orders').order('desc').take(200);
 		const subscriptions = await ctx.db.query('subscriptions').order('desc').take(200);
 		const withdrawals = await ctx.db.query('withdrawals').order('desc').take(200);
@@ -315,9 +349,9 @@ export const activateSubscriptionInternal = internalMutation({
 });
 
 export const adminActivateSubscription = mutation({
-	args: { adminEmail: v.string(), userEmail: v.string() },
+	args: { token: v.string(), userEmail: v.string() },
 	handler: async (ctx, args) => {
-		if (args.adminEmail.trim().toLowerCase() !== ADMIN_EMAIL) throw new ConvexError('Only the super admin can activate a subscription');
+		await requireAdmin(ctx, args.token);
 		const email = args.userEmail.trim().toLowerCase();
 		const start = new Date();
 		const end = new Date(start.getTime() + 30 * 24 * 60 * 60 * 1000);
@@ -346,7 +380,7 @@ export const adminActivateSubscription = mutation({
 
 export const createBrand = mutation({
 	args: {
-		ownerEmail: v.string(),
+		token: v.string(),
 		name: v.string(),
 		description: v.string(),
 		websiteUrl: v.optional(v.string()),
@@ -354,7 +388,9 @@ export const createBrand = mutation({
 		category: v.optional(v.string())
 	},
 	handler: async (ctx, args) => {
-		const email = await requireSeller(ctx, args.ownerEmail);
+		const { email, role } = await requireUser(ctx, args.token);
+		if (role === 'client') throw new ConvexError('Client accounts cannot publish brands. Use a creator or business account.');
+		await requireSeller(ctx, email);
 		if (!args.name.trim()) throw new ConvexError('Brand name is required');
 		const id = await ctx.db.insert('brands', {
 			name: args.name.trim(),
@@ -378,12 +414,12 @@ export const createBrand = mutation({
 });
 
 export const setBrandStatus = mutation({
-	args: { brandId: v.id('brands'), ownerEmail: v.string(), status: v.string() },
+	args: { brandId: v.id('brands'), token: v.string(), status: v.string() },
 	handler: async (ctx, args) => {
+		const { email, role } = await requireUser(ctx, args.token);
 		const brand = await ctx.db.get(args.brandId);
 		if (!brand) throw new ConvexError('Brand not found');
-		const email = args.ownerEmail.trim().toLowerCase();
-		if (brand.ownerEmail !== email && email !== ADMIN_EMAIL) throw new ConvexError('Not your brand');
+		if (brand.ownerEmail !== email && role !== 'super_admin') throw new ConvexError('Not your brand');
 		await ctx.db.patch(args.brandId, { status: args.status === 'published' ? 'published' : 'draft' });
 	}
 });
@@ -391,17 +427,17 @@ export const setBrandStatus = mutation({
 export const addBrandUpload = mutation({
 	args: {
 		brandId: v.id('brands'),
-		ownerEmail: v.string(),
+		token: v.string(),
 		kind: v.string(),
 		title: v.string(),
 		url: v.string(),
 		description: v.optional(v.string())
 	},
 	handler: async (ctx, args) => {
+		const { email, role } = await requireUser(ctx, args.token);
 		const brand = await ctx.db.get(args.brandId);
 		if (!brand) throw new ConvexError('Brand not found');
-		const email = args.ownerEmail.trim().toLowerCase();
-		if (brand.ownerEmail !== email && email !== ADMIN_EMAIL) throw new ConvexError('You can only add material to your own brand');
+		if (brand.ownerEmail !== email && role !== 'super_admin') throw new ConvexError('You can only add material to your own brand');
 		if (!args.title.trim()) throw new ConvexError('Title is required');
 		const id = await ctx.db.insert('brandUploads', {
 			brandId: args.brandId,
@@ -425,7 +461,7 @@ export const addBrandUpload = mutation({
 export const createOffer = mutation({
 	args: {
 		brandId: v.id('brands'),
-		ownerEmail: v.string(),
+		token: v.string(),
 		title: v.string(),
 		description: v.string(),
 		priceKobo: v.number(),
@@ -433,10 +469,12 @@ export const createOffer = mutation({
 		approvalHours: v.number()
 	},
 	handler: async (ctx, args) => {
+		const { email, role } = await requireUser(ctx, args.token);
+		if (role === 'client') throw new ConvexError('Client accounts cannot create offers.');
 		const brand = await ctx.db.get(args.brandId);
 		if (!brand) throw new ConvexError('Brand not found');
-		const email = await requireSeller(ctx, args.ownerEmail);
-		if (brand.ownerEmail !== email && email !== ADMIN_EMAIL) throw new ConvexError('You can only create offers for your own brand');
+		await requireSeller(ctx, email);
+		if (brand.ownerEmail !== email && role !== 'super_admin') throw new ConvexError('You can only create offers for your own brand');
 		if (!args.title.trim()) throw new ConvexError('Offer title is required');
 		if (!Number.isFinite(args.priceKobo) || args.priceKobo < 100_000) throw new ConvexError('Minimum price is ₦1,000');
 		const hours = Math.round(args.approvalHours);
@@ -463,12 +501,12 @@ export const createOffer = mutation({
 });
 
 export const setOfferStatus = mutation({
-	args: { offerId: v.id('offers'), ownerEmail: v.string(), status: v.string() },
+	args: { offerId: v.id('offers'), token: v.string(), status: v.string() },
 	handler: async (ctx, args) => {
+		const { email, role } = await requireUser(ctx, args.token);
 		const offer = await ctx.db.get(args.offerId);
 		if (!offer) throw new ConvexError('Offer not found');
-		const email = args.ownerEmail.trim().toLowerCase();
-		if (offer.ownerEmail !== email && email !== ADMIN_EMAIL) throw new ConvexError('Not your offer');
+		if (offer.ownerEmail !== email && role !== 'super_admin') throw new ConvexError('Not your offer');
 		await ctx.db.patch(args.offerId, { status: args.status === 'published' ? 'published' : 'draft' });
 	}
 });
@@ -478,10 +516,9 @@ export const setOfferStatus = mutation({
 /* ------------------------------------------------------------------ */
 
 export const createOrder = mutation({
-	args: { offerId: v.id('offers'), buyerEmail: v.string() },
+	args: { offerId: v.id('offers'), token: v.string() },
 	handler: async (ctx, args) => {
-		const email = args.buyerEmail.trim().toLowerCase();
-		if (!email) throw new ConvexError('Sign in as a client to place an order');
+		const { email } = await requireUser(ctx, args.token);
 		const offer = await ctx.db.get(args.offerId);
 		if (!offer) throw new ConvexError('Offer not found');
 		if (offer.status !== 'published') throw new ConvexError('This offer is not available');
@@ -536,12 +573,12 @@ export const createOrder = mutation({
 export const signMou = mutation({
 	args: {
 		orderId: v.id('orders'),
-		email: v.string(),
+		token: v.string(),
 		role: v.string(),
 		name: v.string()
 	},
 	handler: async (ctx, args) => {
-		const email = args.email.trim().toLowerCase();
+		const { email, role: userRole } = await requireUser(ctx, args.token);
 		const order = await ctx.db.get(args.orderId);
 		if (!order) throw new ConvexError('Order not found');
 		const mou = await ctx.db.query('mouSignatures').withIndex('by_order', (q) => q.eq('orderId', args.orderId)).unique();
@@ -553,7 +590,7 @@ export const signMou = mutation({
 			if (order.buyerEmail !== email) throw new ConvexError('Only the client can sign as buyer');
 			await ctx.db.patch(mou._id, { buyerName: name, buyerSignedAt: now });
 		} else if (args.role === 'seller') {
-			if (order.sellerEmail !== email && email !== ADMIN_EMAIL) throw new ConvexError('Only the seller can sign as seller');
+			if (order.sellerEmail !== email && userRole !== 'super_admin') throw new ConvexError('Only the seller can sign as seller');
 			await ctx.db.patch(mou._id, { sellerName: name, sellerSignedAt: now });
 		} else {
 			throw new ConvexError('Invalid signer role');
@@ -624,11 +661,11 @@ export const saveDeliverableInternal = mutation({
 });
 
 export const approveOrder = mutation({
-	args: { orderId: v.id('orders'), buyerEmail: v.string() },
+	args: { orderId: v.id('orders'), token: v.string() },
 	handler: async (ctx, args) => {
+		const { email } = await requireUser(ctx, args.token);
 		const order = await ctx.db.get(args.orderId);
 		if (!order) throw new ConvexError('Order not found');
-		const email = args.buyerEmail.trim().toLowerCase();
 		if (order.buyerEmail !== email) throw new ConvexError('Only the client can approve this delivery');
 		if (order.status !== 'delivered') throw new ConvexError('This order is not waiting for approval');
 		const approvedAt = nowIso();
@@ -645,11 +682,11 @@ export const approveOrder = mutation({
 });
 
 export const rejectOrder = mutation({
-	args: { orderId: v.id('orders'), buyerEmail: v.string(), reason: v.optional(v.string()) },
+	args: { orderId: v.id('orders'), token: v.string(), reason: v.optional(v.string()) },
 	handler: async (ctx, args) => {
+		const { email } = await requireUser(ctx, args.token);
 		const order = await ctx.db.get(args.orderId);
 		if (!order) throw new ConvexError('Order not found');
-		const email = args.buyerEmail.trim().toLowerCase();
 		if (order.buyerEmail !== email) throw new ConvexError('Only the client can reject this delivery');
 		if (order.status !== 'delivered') throw new ConvexError('This order is not waiting for approval');
 		await ctx.db.patch(args.orderId, { status: 'disputed' });
@@ -664,9 +701,9 @@ export const rejectOrder = mutation({
 });
 
 export const adminResolveOrder = mutation({
-	args: { adminEmail: v.string(), orderId: v.id('orders'), decision: v.string() },
+	args: { token: v.string(), orderId: v.id('orders'), decision: v.string() },
 	handler: async (ctx, args) => {
-		if (args.adminEmail.trim().toLowerCase() !== ADMIN_EMAIL) throw new ConvexError('Only the super admin can resolve an order');
+		await requireAdmin(ctx, args.token);
 		const order = await ctx.db.get(args.orderId);
 		if (!order) throw new ConvexError('Order not found');
 		if (!['delivered', 'disputed'].includes(order.status)) throw new ConvexError('This order cannot be resolved');
@@ -694,9 +731,9 @@ export const adminResolveOrder = mutation({
 });
 
 export const adminMarkOrderPaid = action({
-	args: { adminEmail: v.string(), orderId: v.id('orders') },
+	args: { token: v.string(), orderId: v.id('orders') },
 	handler: async (ctx, args): Promise<{ ok: boolean }> => {
-		if (args.adminEmail.trim().toLowerCase() !== ADMIN_EMAIL) throw new ConvexError('Only the super admin can confirm a payment');
+		await actionAdmin(ctx, args.token);
 		await ctx.runMutation(internal.marketplace.markOrderPaidInternal, {
 			orderId: args.orderId,
 			reference: 'ADMIN-MANUAL-' + Date.now()
@@ -711,14 +748,14 @@ export const adminMarkOrderPaid = action({
 
 export const requestWithdrawal = mutation({
 	args: {
-		userEmail: v.string(),
+		token: v.string(),
 		amountKobo: v.number(),
 		bankName: v.string(),
 		accountNumber: v.string(),
 		accountName: v.string()
 	},
 	handler: async (ctx, args) => {
-		const email = args.userEmail.trim().toLowerCase();
+		const { email } = await requireUser(ctx, args.token);
 		const ledger = await ctx.db.query('ledger').withIndex('by_user', (q) => q.eq('userEmail', email)).collect();
 		let balance = 0;
 		for (const entry of ledger) balance += entry.kind === 'credit' ? entry.amountKobo : -entry.amountKobo;
@@ -757,9 +794,9 @@ export const requestWithdrawal = mutation({
 });
 
 export const adminProcessWithdrawal = mutation({
-	args: { adminEmail: v.string(), withdrawalId: v.id('withdrawals'), approve: v.boolean() },
+	args: { token: v.string(), withdrawalId: v.id('withdrawals'), approve: v.boolean() },
 	handler: async (ctx, args) => {
-		if (args.adminEmail.trim().toLowerCase() !== ADMIN_EMAIL) throw new ConvexError('Only the super admin can process withdrawals');
+		await requireAdmin(ctx, args.token);
 		const w = await ctx.db.get(args.withdrawalId);
 		if (!w) throw new ConvexError('Withdrawal not found');
 		if (w.status !== 'pending') throw new ConvexError('Withdrawal already processed');
@@ -794,7 +831,7 @@ export const adminProcessWithdrawal = mutation({
 export const generateDeliverable = action({
 	args: { orderId: v.id('orders') },
 	handler: async (ctx, args): Promise<{ ok: boolean }> => {
-		const data = await ctx.runQuery(api.marketplace.getOrder, { orderId: args.orderId });
+		const data = await ctx.runQuery(internal.marketplace.getOrderInternal, { orderId: args.orderId });
 		if (!data) throw new ConvexError('Order not found');
 		const { order, brand } = data;
 		const brandData = brand ? await ctx.runQuery(api.marketplace.getBrand, { brandId: brand._id }) : null;
@@ -949,12 +986,13 @@ async function paystackVerify(reference: string) {
 }
 
 export const initializeOrderPayment = action({
-	args: { orderId: v.id('orders'), buyerEmail: v.string() },
+	args: { orderId: v.id('orders'), token: v.string() },
 	handler: async (ctx, args): Promise<{ configured: boolean; authorizationUrl?: string; reference: string; amountKobo: number }> => {
-		const data = await ctx.runQuery(api.marketplace.getOrder, { orderId: args.orderId });
+		const user = await actionUser(ctx, args.token);
+		const data = await ctx.runQuery(internal.marketplace.getOrderInternal, { orderId: args.orderId });
 		if (!data) throw new ConvexError('Order not found');
 		const order = data.order;
-		if (order.buyerEmail !== args.buyerEmail.trim().toLowerCase()) throw new ConvexError('Only the client can pay for this order');
+		if (order.buyerEmail !== user.email.toLowerCase()) throw new ConvexError('Only the client can pay for this order');
 		if (order.status !== 'pending_payment') throw new ConvexError('This order is not ready for payment');
 		if (!paystackConfigured()) {
 			return { configured: false, reference: `TEST-ORDER-${args.orderId}-${Date.now()}`, amountKobo: order.amountKobo };
@@ -973,12 +1011,13 @@ export const initializeOrderPayment = action({
 });
 
 export const verifyOrderPayment = action({
-	args: { orderId: v.id('orders'), reference: v.string(), buyerEmail: v.string() },
+	args: { orderId: v.id('orders'), reference: v.string(), token: v.string() },
 	handler: async (ctx, args): Promise<{ ok: boolean }> => {
-		const data = await ctx.runQuery(api.marketplace.getOrder, { orderId: args.orderId });
+		const user = await actionUser(ctx, args.token);
+		const data = await ctx.runQuery(internal.marketplace.getOrderInternal, { orderId: args.orderId });
 		if (!data) throw new ConvexError('Order not found');
 		const order = data.order;
-		if (order.buyerEmail !== args.buyerEmail.trim().toLowerCase()) throw new ConvexError('Only the client can verify this payment');
+		if (order.buyerEmail !== user.email.toLowerCase()) throw new ConvexError('Only the client can verify this payment');
 		if (paystackConfigured()) {
 			const verified = await paystackVerify(args.reference);
 			if ((verified.amount ?? 0) < order.amountKobo) throw new ConvexError('Paid amount is less than the order fee');
@@ -991,10 +1030,11 @@ export const verifyOrderPayment = action({
 });
 
 export const initializeSubscriptionPayment = action({
-	args: { email: v.string(), origin: v.optional(v.string()) },
+	args: { token: v.string(), origin: v.optional(v.string()) },
 	handler: async (ctx, args): Promise<{ configured: boolean; authorizationUrl?: string; reference: string; amountKobo: number }> => {
-		const email = args.email.trim().toLowerCase();
-		if (!email) throw new ConvexError('Sign in to subscribe');
+		const user = await actionUser(ctx, args.token);
+		const email = user.email.trim().toLowerCase();
+		if (user.role === 'client') throw new ConvexError('Client accounts join free and do not need a seller subscription.');
 		if (!paystackConfigured()) {
 			return { configured: false, reference: `TEST-SUB-${email.replace(/[^a-z0-9]/g, '').slice(0, 20)}-${Date.now()}`, amountKobo: SUBSCRIPTION_KOBO };
 		}
@@ -1012,9 +1052,10 @@ export const initializeSubscriptionPayment = action({
 });
 
 export const verifySubscriptionPayment = action({
-	args: { email: v.string(), reference: v.string() },
+	args: { token: v.string(), reference: v.string() },
 	handler: async (ctx, args): Promise<{ ok: boolean; currentPeriodEnd?: string }> => {
-		const email = args.email.trim().toLowerCase();
+		const user = await actionUser(ctx, args.token);
+		const email = user.email.trim().toLowerCase();
 		if (paystackConfigured()) {
 			const verified = await paystackVerify(args.reference);
 			if ((verified.amount ?? 0) < SUBSCRIPTION_KOBO) throw new ConvexError('Paid amount is less than the monthly subscription fee');

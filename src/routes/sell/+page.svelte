@@ -1,22 +1,16 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { useQuery, useMutation, useAction } from 'convex-svelte';
 	import { anyApi } from 'convex/server';
-	import { naira, readUser, statusLabel, statusClass, type SessionUser, errorMessage } from '#lib/marketplace';
+	import { page } from '$app/state';
+	import { naira, statusLabel, statusClass, type SessionUser, errorMessage } from '#lib/marketplace';
 
 	const api = anyApi;
-	let user = $state<SessionUser | null>(null);
-	let ready = $state(false);
-
-	onMount(async () => {
-		user = readUser();
-		ready = true;
-	});
-
+	const user = $derived(page.data.user as SessionUser | null);
+	const token = $derived(page.data.sessionToken ?? '');
 	const email = $derived(user?.email ?? '');
-	const subscription = useQuery(api.marketplace.getSubscription, () => (email ? { email } : 'skip'));
-	const brands = useQuery(api.marketplace.myBrands, () => (email ? { email } : 'skip'));
-	const orders = useQuery(api.marketplace.myOrders, () => (email ? { email } : 'skip'));
+	const subscription = useQuery(api.marketplace.getSubscription, () => (token ? { token } : 'skip'));
+	const brands = useQuery(api.marketplace.myBrands, () => (token ? { token } : 'skip'));
+	const orders = useQuery(api.marketplace.myOrders, () => (token ? { token } : 'skip'));
 
 	const createBrand = useMutation(api.marketplace.createBrand);
 	const addBrandUpload = useMutation(api.marketplace.addBrandUpload);
@@ -44,12 +38,12 @@
 		if (!user) return;
 		busy = true;
 		try {
-			const init = await initializeSubscriptionPayment({ email: user.email, origin: window.location.origin });
+			const init = await initializeSubscriptionPayment({ token, origin: window.location.origin });
 			if (init.configured && init.authorizationUrl) {
 				window.location.href = init.authorizationUrl;
 				return;
 			}
-			await verifySubscriptionPayment({ email: user.email, reference: init.reference });
+			await verifySubscriptionPayment({ token, reference: init.reference });
 			notice = 'Subscription active for 30 days. You can now create brands and offers.';
 		} catch (err) {
 			error = errorMessage(err, 'Subscription payment failed.');
@@ -66,7 +60,7 @@
 		busy = true;
 		try {
 			await createBrand({
-				ownerEmail: user.email,
+				token,
 				name: brandForm.name,
 				description: brandForm.description,
 				websiteUrl: brandForm.websiteUrl || undefined,
@@ -91,7 +85,7 @@
 		try {
 			await addBrandUpload({
 				brandId: uploadForm.brandId,
-				ownerEmail: user.email,
+				token,
 				kind: uploadForm.kind,
 				title: uploadForm.title,
 				url: uploadForm.url,
@@ -115,7 +109,7 @@
 		try {
 			await createOffer({
 				brandId: offerForm.brandId,
-				ownerEmail: user.email,
+				token,
 				title: offerForm.title,
 				description: offerForm.description,
 				priceKobo: Math.round(Number(offerForm.priceNaira) * 100),
@@ -137,7 +131,7 @@
 		const name = (signNames[orderId] ?? '').trim();
 		busy = true;
 		try {
-			await signMou({ orderId, email: user.email, role: 'seller', name });
+			await signMou({ orderId, token, role: 'seller', name });
 			notice = 'You signed the MOU as seller.';
 			signNames = { ...signNames, [orderId]: '' };
 		} catch (err) {
@@ -151,9 +145,7 @@
 <svelte:head><title>Seller workspace · E-WIN Marketplace</title></svelte:head>
 
 <div class="max-w-5xl mx-auto">
-	{#if !ready}
-		<p class="text-sm text-[var(--color-muted)]">Loading workspace…</p>
-	{:else if !user}
+	{#if !user}
 		<div class="glass-strong rounded-2xl p-6 max-w-lg">
 			<h1 class="font-display text-2xl font-bold">Seller workspace</h1>
 			<p class="text-sm text-[var(--color-muted)] mt-2">Sign in or create an account to manage brands, uploads, offers and orders. Selling requires the ₦10,000 monthly subscription.</p>
@@ -206,7 +198,7 @@
 			</div>
 		</section>
 
-		{#if subscription.data?.active}
+		{#if subscription.data?.active || subscription.data?.admin}
 			<div class="grid lg:grid-cols-2 gap-6">
 				<!-- Create brand -->
 				<form class="glass rounded-2xl p-5 space-y-3" onsubmit={submitBrand}>

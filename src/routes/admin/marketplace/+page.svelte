@@ -1,12 +1,13 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { useQuery, useMutation, useAction } from 'convex-svelte';
 	import { anyApi } from 'convex/server';
 	import { naira, statusLabel, statusClass, errorMessage } from '#lib/marketplace';
 
 	const api = anyApi;
-	const data = useQuery(api.marketplace.adminData, {});
-	const myBrands = useQuery(api.marketplace.myBrands, { email: 'omaledanjumaogale@gmail.com' });
+	let { data: pageData } = $props();
+	const token = $derived(pageData.token ?? '');
+	const marketData = useQuery(api.marketplace.adminData, () => (token ? { token } : 'skip'));
+	const myBrands = useQuery(api.marketplace.myBrands, () => (token ? { token } : 'skip'));
 
 	const adminActivateSubscription = useMutation(api.marketplace.adminActivateSubscription);
 	const adminProcessWithdrawal = useMutation(api.marketplace.adminProcessWithdrawal);
@@ -25,16 +26,6 @@
 	let uploadForm = $state({ brandId: '', kind: 'youtube', title: '', url: '', description: '' });
 	let offerForm = $state({ brandId: '', title: '', description: '', priceNaira: 50000, deliverableType: 'Video + poster + copy pack', approvalHours: 24 });
 
-	onMount(() => {
-		try {
-			const raw = localStorage.getItem('ewin_user');
-			const stored = raw ? JSON.parse(raw) : null;
-			if (stored?.email?.toLowerCase() === 'omaledanjumaogale@gmail.com') subEmail = '';
-		} catch {
-			// ignore
-		}
-	});
-
 	async function run(fn: () => Promise<unknown>, okMessage: string) {
 		error = '';
 		notice = '';
@@ -52,7 +43,7 @@
 	async function activateSub(e: SubmitEvent) {
 		e.preventDefault();
 		if (!subEmail.trim()) return;
-		await run(() => adminActivateSubscription({ adminEmail: 'omaledanjumaogale@gmail.com', userEmail: subEmail }), `Subscription activated for ${subEmail}.`);
+		await run(() => adminActivateSubscription({ token, userEmail: subEmail }), `Subscription activated for ${subEmail}.`);
 		subEmail = '';
 	}
 
@@ -61,7 +52,7 @@
 		await run(
 			() =>
 				createBrand({
-					ownerEmail: 'omaledanjumaogale@gmail.com',
+					token,
 					name: brandForm.name,
 					description: brandForm.description,
 					websiteUrl: brandForm.websiteUrl || undefined,
@@ -79,7 +70,7 @@
 			() =>
 				addBrandUpload({
 					brandId: uploadForm.brandId,
-					ownerEmail: 'omaledanjumaogale@gmail.com',
+					token,
 					kind: uploadForm.kind,
 					title: uploadForm.title,
 					url: uploadForm.url,
@@ -96,7 +87,7 @@
 			() =>
 				createOffer({
 					brandId: offerForm.brandId,
-					ownerEmail: 'omaledanjumaogale@gmail.com',
+					token,
 					title: offerForm.title,
 					description: offerForm.description,
 					priceKobo: Math.round(Number(offerForm.priceNaira) * 100),
@@ -108,10 +99,10 @@
 		offerForm = { ...offerForm, title: '', description: '' };
 	}
 
-	const stats = $derived(data.data?.stats);
-	const orders = $derived(data.data?.orders ?? []);
-	const withdrawals = $derived(data.data?.withdrawals ?? []);
-	const subscriptions = $derived(data.data?.subscriptions ?? []);
+	const stats = $derived(marketData.data?.stats);
+	const orders = $derived(marketData.data?.orders ?? []);
+	const withdrawals = $derived(marketData.data?.withdrawals ?? []);
+	const subscriptions = $derived(marketData.data?.subscriptions ?? []);
 	const adminBrandsList = $derived(myBrands.data ?? []);
 </script>
 
@@ -152,10 +143,10 @@
 						<div class="mt-3 flex flex-wrap gap-2">
 							<a href="/marketplace/order/{o._id}" class="px-3 py-1.5 rounded-lg glass text-xs hover:bg-white/5">Open order</a>
 							{#if o.status === 'pending_payment'}
-								<button type="button" disabled={busy} onclick={() => run(() => adminMarkOrderPaid({ adminEmail: 'omaledanjumaogale@gmail.com', orderId: o._id }), 'Payment marked as received. Content generation started.')} class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-xs disabled:opacity-60">Confirm bank payment</button>
+								<button type="button" disabled={busy} onclick={() => run(() => adminMarkOrderPaid({ token, orderId: o._id }), 'Payment marked as received. Content generation started.')} class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-xs disabled:opacity-60">Confirm bank payment</button>
 							{:else if o.status === 'delivered' || o.status === 'disputed'}
-								<button type="button" disabled={busy} onclick={() => run(() => adminResolveOrder({ adminEmail: 'omaledanjumaogale@gmail.com', orderId: o._id, decision: 'release' }), 'Funds released to the seller.')} class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-xs disabled:opacity-60">Release funds</button>
-								<button type="button" disabled={busy} onclick={() => run(() => adminResolveOrder({ adminEmail: 'omaledanjumaogale@gmail.com', orderId: o._id, decision: 'refund' }), 'Order marked for refund.')} class="px-3 py-1.5 rounded-lg glass text-xs text-red-300 hover:bg-white/5 disabled:opacity-60">Mark refund</button>
+								<button type="button" disabled={busy} onclick={() => run(() => adminResolveOrder({ token, orderId: o._id, decision: 'release' }), 'Funds released to the seller.')} class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-xs disabled:opacity-60">Release funds</button>
+								<button type="button" disabled={busy} onclick={() => run(() => adminResolveOrder({ token, orderId: o._id, decision: 'refund' }), 'Order marked for refund.')} class="px-3 py-1.5 rounded-lg glass text-xs text-red-300 hover:bg-white/5 disabled:opacity-60">Mark refund</button>
 							{/if}
 						</div>
 					</div>
@@ -180,8 +171,8 @@
 						<div class="flex items-center gap-2">
 							<span class="text-xs px-2.5 py-1 rounded-full border {statusClass(w.status === 'paid' ? 'released' : w.status)}">{statusLabel(w.status)}</span>
 							{#if w.status === 'pending'}
-								<button type="button" disabled={busy} onclick={() => run(() => adminProcessWithdrawal({ adminEmail: 'omaledanjumaogale@gmail.com', withdrawalId: w._id, approve: true }), 'Withdrawal marked as paid.')} class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-xs disabled:opacity-60">Mark paid</button>
-								<button type="button" disabled={busy} onclick={() => run(() => adminProcessWithdrawal({ adminEmail: 'omaledanjumaogale@gmail.com', withdrawalId: w._id, approve: false }), 'Withdrawal rejected and funds returned.')} class="px-3 py-1.5 rounded-lg glass text-xs text-red-300 hover:bg-white/5 disabled:opacity-60">Reject</button>
+								<button type="button" disabled={busy} onclick={() => run(() => adminProcessWithdrawal({ token, withdrawalId: w._id, approve: true }), 'Withdrawal marked as paid.')} class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-xs disabled:opacity-60">Mark paid</button>
+								<button type="button" disabled={busy} onclick={() => run(() => adminProcessWithdrawal({ token, withdrawalId: w._id, approve: false }), 'Withdrawal rejected and funds returned.')} class="px-3 py-1.5 rounded-lg glass text-xs text-red-300 hover:bg-white/5 disabled:opacity-60">Reject</button>
 							{/if}
 						</div>
 					</div>

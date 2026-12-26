@@ -1,20 +1,48 @@
 import { redirect } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
-import { SESSION_COOKIE, verifySessionToken } from '#lib/server/auth';
+import { ConvexHttpClient } from 'convex/browser';
+import { anyApi } from 'convex/server';
+
+export const SESSION_COOKIE = 'ewin_session';
+const convexUrl = import.meta.env.VITE_CONVEX_URL as string | undefined;
+
+type ServerUser = { _id: string; name: string; email: string; role: string; org: string; accountType?: string; status?: string };
+
+async function getUserFromToken(token: string | undefined): Promise<ServerUser | null> {
+	if (!token || !convexUrl) return null;
+	try {
+		const client = new ConvexHttpClient(convexUrl);
+		return (await client.query(anyApi.auth.me, { token })) as ServerUser | null;
+	} catch {
+		return null;
+	}
+}
+
+const memberPaths = ['/workspace', '/sell', '/withdraw', '/marketplace/order'];
 
 export const handle: Handle = async ({ event, resolve }) => {
 	const token = event.cookies.get(SESSION_COOKIE);
-	event.locals.admin = await verifySessionToken(token);
+	const user = await getUserFromToken(token);
+	event.locals.user = user;
+	event.locals.sessionToken = user ? token ?? null : null;
 
 	const path = event.url.pathname;
-	if (path === '/admin' || path.startsWith('/admin/')) {
-		const isLogin = path === '/admin/login';
-		if (!isLogin && !event.locals.admin) {
-			throw redirect(303, `/admin/login?next=${encodeURIComponent(path)}`);
-		}
-		if (isLogin && event.locals.admin) {
-			throw redirect(303, '/admin');
-		}
+	const isAdminArea = path === '/admin' || path.startsWith('/admin/');
+	const isAdminLogin = path === '/admin/login';
+	const isAuthPage = path === '/login' || path === '/signup';
+
+	if (isAdminArea && !isAdminLogin) {
+		if (!user) throw redirect(303, `/admin/login?next=${encodeURIComponent(path)}`);
+		if (user.role !== 'super_admin') throw redirect(303, '/workspace');
+	}
+	if (isAdminLogin && user?.role === 'super_admin') {
+		throw redirect(303, '/admin');
+	}
+	if ((isAuthPage || isAdminLogin) && user) {
+		throw redirect(303, user.role === 'super_admin' ? '/admin' : '/workspace');
+	}
+	if (memberPaths.some((p) => path === p || path.startsWith(p + '/'))) {
+		if (!user) throw redirect(303, `/login?next=${encodeURIComponent(path)}`);
 	}
 
 	return resolve(event);

@@ -2,9 +2,19 @@
 // for information about these interfaces
 declare global {
 	namespace App {
+		interface SessionUser {
+			_id: string;
+			name: string;
+			email: string;
+			role: string;
+			org: string;
+			accountType?: string;
+			status?: string;
+		}
 		// interface Error {}
 		interface Locals {
-			admin: { email: string; role: string } | null;
+			user: SessionUser | null;
+			sessionToken: string | null;
 		}
 		// interface PageData {}
 		// interface PageState {}

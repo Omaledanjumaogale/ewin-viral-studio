@@ -34,7 +34,10 @@
 	});
 
 	const path = $derived(page.url.pathname);
-	const isAuthPage = $derived(path.startsWith('/admin/login'));
+	const isAuthPage = $derived(path.startsWith('/admin/login') || path === '/login' || path === '/signup');
+	const currentUser = $derived((page.data.user as { email?: string; role?: string } | null) ?? null);
+	const homeLink = $derived(currentUser ? (currentUser.role === 'super_admin' ? '/admin' : '/workspace') : '/login');
+	const homeLabel = $derived(currentUser ? (currentUser.role === 'super_admin' ? 'Admin console' : 'My workspace') : 'Sign in');
 	const isMarketing = $derived(path === '/' || path === '/guide');
 
 	const appNav = [
@@ -146,7 +149,7 @@
 					<a href="/marketplace" class="px-3 py-2 rounded-lg text-[var(--color-muted)] hover:text-[#EAF5EE]">Marketplace</a>
 					<a href="/studio" class="px-3 py-2 rounded-lg text-[var(--color-muted)] hover:text-[#EAF5EE]">Workflow dashboard</a>
 					<a href="/admin" class="px-3 py-2 rounded-lg text-[var(--color-muted)] hover:text-[#EAF5EE]">Admin</a>
-					<a href="/login" class="px-3 py-2 rounded-lg text-[var(--color-muted)] hover:text-[#EAF5EE]">Sign in</a>
+					<a href={homeLink} class="px-3 py-2 rounded-lg text-[var(--color-muted)] hover:text-[#EAF5EE]">{homeLabel}</a>
 				</nav>
 				<div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
 					{@render alertsButton()}
@@ -161,6 +164,7 @@
 					<a href="/guide" class="block px-3 py-2.5 rounded-lg text-sm text-[var(--color-muted)]" onclick={() => (menuOpen = false)}>How to use</a>
 					<a href="/marketplace" class="block px-3 py-2.5 rounded-lg text-sm text-[var(--color-muted)]" onclick={() => (menuOpen = false)}>Marketplace</a>
 					<a href="/studio" class="block px-3 py-2.5 rounded-lg text-sm text-[#36D65C]" onclick={() => (menuOpen = false)}>Workflow dashboard</a>
+					<a href={homeLink} class="block px-3 py-2.5 rounded-lg text-sm text-[#36D65C]" onclick={() => (menuOpen = false)}>{homeLabel}</a>
 					<a href="/admin" class="block px-3 py-2.5 rounded-lg text-sm text-[var(--color-muted)]" onclick={() => (menuOpen = false)}>Administration</a>
 					<div class="pt-2 flex flex-wrap gap-2">
 						{#if !pwa.installed && (pwa.installAvailable || pwa.iosHint)}

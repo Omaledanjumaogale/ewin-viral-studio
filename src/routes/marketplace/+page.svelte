@@ -1,18 +1,14 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { page } from '$app/state';
 	import { useQuery } from 'convex-svelte';
 	import { anyApi } from 'convex/server';
-	import { naira, readUser, type SessionUser } from '#lib/marketplace';
+	import { naira, type SessionUser } from '#lib/marketplace';
 
 	const api = anyApi;
 	const brands = useQuery(api.marketplace.listMarketplaceBrands, {});
 
-	let user = $state<SessionUser | null>(null);
+	const user = $derived((page.data.user as SessionUser | null) ?? null);
 	let search = $state('');
-
-	onMount(() => {
-		user = readUser();
-	});
 
 	const list = $derived(
 		(brands.data ?? [])
@@ -43,7 +39,8 @@
 		</div>
 		<div class="flex flex-wrap gap-2">
 			{#if user}
-				<a href="/sell" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm">Seller workspace</a>
+				<a href="/workspace" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm">My workspace</a>
+				{#if user.role !== 'client'}<a href="/sell" class="px-4 py-2.5 rounded-xl glass text-sm hover:bg-white/5">Seller workspace</a>{/if}
 			{:else}
 				<a href="/signup" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm">Create a free client account</a>
 				<a href="/login" class="px-4 py-2.5 rounded-xl glass text-sm hover:bg-white/5">Sign in</a>
