@@ -19,6 +19,7 @@
 		loading = true;
 		try {
 			await signup({ name, email, password, org });
+			// auto-login
 			const user = await login({ email, password });
 			if (user) {
 				localStorage.setItem('ewin_user', JSON.stringify(user));
