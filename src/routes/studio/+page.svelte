@@ -62,6 +62,22 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 
 	onMount(() => {
 		lightMode = document.documentElement.classList.contains('light');
+		const ewinPlatform = new URL(window.location.href).searchParams.get('ewinPlatform');
+		if (ewinPlatform) {
+			void (async () => {
+				try {
+					const response = await fetch('/api/ewin/knowledge');
+					if (!response.ok) return;
+					const knowledge = (await response.json()) as { platforms?: { id: string; name: string; tagline: string; domain: string }[] };
+					const platform = (knowledge.platforms ?? []).find((item) => item.id === ewinPlatform);
+					if (!platform) return;
+					const brief = `Create an E-WIN Project content piece for ${platform.name}: ${platform.tagline || 'explain the platform to E-WIN members and partners'}. Audience: E-WIN members and partners. Goal: explain the platform clearly and point readers to https://ewinproject.org/ecosystem#${platform.id}.`;
+					updatePreferences({ brief, title: `${platform.name} on E-WIN Project`.slice(0, 62) });
+				} catch {
+					// Keep the member's own brief if E-WIN knowledge is unavailable.
+				}
+			})();
+		}
 	});
 
 	function toggleTheme() {

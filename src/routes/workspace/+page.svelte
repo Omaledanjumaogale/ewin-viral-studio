@@ -19,6 +19,7 @@
 	const token = $derived(page.data.sessionToken ?? '');
 	const isAdmin = $derived(user?.role === 'super_admin');
 	const isClient = $derived(user?.role === 'client');
+	const ewin = $derived((page.data as { ewin?: { available: boolean; platforms: { id: string; name: string; tagline: string; domain: string }[] } | null }).ewin ?? null);
 
 	const orgs = useQuery(api.organizations.list, {});
 	const subscription = useQuery(api.marketplace.getSubscription, () => (token ? { token } : 'skip'));
@@ -127,6 +128,31 @@
 			<a href="/studio" class="px-4 py-2 rounded-lg glass text-sm hover:bg-white/5">Production studio</a>
 		</div>
 	</div>
+
+
+	{#if ewin}
+	<div class="glass rounded-2xl p-5 mb-6" aria-label="E-WIN Project workspace knowledge">
+		<div class="flex flex-wrap items-start justify-between gap-2 mb-3">
+			<div>
+				<h2 class="font-display font-semibold">E-WIN Project workspace</h2>
+				<p class="text-xs text-[var(--color-muted)] mt-1">Read-only platform structure from the public E-WIN registry. Choose a platform to open the production studio with a prewritten content brief. No member, wallet or private Hub data is loaded.</p>
+			</div>
+			<span class="text-[0.7rem] px-2 py-0.5 rounded-full border border-[var(--color-line)] text-[var(--color-muted)]">Restricted to E-WIN staff</span>
+		</div>
+		{#if !ewin.available}
+			<p class="text-sm text-yellow-300">E-WIN knowledge is not reachable right now. The production studio still works with your own brief.</p>
+		{:else}
+			<div class="grid sm:grid-cols-2 gap-2">
+				{#each ewin.platforms as p (p.id)}
+					<a href="/studio?ewinPlatform={encodeURIComponent(p.id)}" class="px-3 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-transparent hover:border-[#36D65C]/30">
+						<span class="font-semibold text-sm">{p.name}</span>
+						<span class="block text-xs text-[var(--color-muted)] mt-0.5 break-words">{p.tagline || p.domain}</span>
+					</a>
+				{/each}
+			</div>
+		{/if}
+	</div>
+	{/if}
 
 	<div class="grid lg:grid-cols-2 gap-6">
 		<div class="glass rounded-2xl p-5">
