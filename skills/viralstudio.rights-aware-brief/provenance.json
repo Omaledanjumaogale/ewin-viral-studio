@@ -1,0 +1,13 @@
+{
+  "schemaVersion": "1.0.0",
+  "skillId": "viralstudio.rights-aware-brief",
+  "version": "1.0.0",
+  "repository": "Omaledanjumaogale/ewin-viral-studio",
+  "path": "skills/viralstudio.rights-aware-brief/SKILL.md",
+  "contentSha256": "601239209f4567b17eda4bca0c28150a51ed2d706a1f7f1390607630f7828a57",
+  "commit": null,
+  "capturedAt": "2026-12-27",
+  "author": "Omale Danjuma Ogale",
+  "origin": "E-WIN blueprint v1.0 platform skill pack",
+  "license": "Proprietary \u2014 E-WIN Project Ecosystem"
+}

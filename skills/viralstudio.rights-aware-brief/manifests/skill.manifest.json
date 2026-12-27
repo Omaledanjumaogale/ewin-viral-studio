@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "1.0.0",
+  "skillId": "viralstudio.rights-aware-brief",
+  "name": "Prepare a rights-aware content brief",
+  "version": "1.0.0",
+  "platformId": "viralstudio",
+  "owner": {
+    "name": "Omale Danjuma Ogale",
+    "role": "E-WIN ecosystem owner"
+  },
+  "source": {
+    "repository": "Omaledanjumaogale/ewin-viral-studio",
+    "path": "skills/viralstudio.rights-aware-brief/SKILL.md",
+    "sha256": "601239209f4567b17eda4bca0c28150a51ed2d706a1f7f1390607630f7828a57",
+    "commit": null,
+    "commitNote": "Set to the containing commit at central Hub review; member repositories never invent a source commit."
+  },
+  "runtime": {
+    "language": "markdown",
+    "entrypoint": "SKILL.md",
+    "scripts": false
+  },
+  "permissions": {
+    "filesystem": "none",
+    "network": "none",
+    "externalCommunication": "none",
+    "financialActions": "none"
+  },
+  "dataClasses": [
+    "platform-guidance",
+    "member-supplied-evidence"
+  ],
+  "evalSuite": "skills/viralstudio.rights-aware-brief/tests/eval-cases.jsonl",
+  "regressionCases": "skills/viralstudio.rights-aware-brief/tests/regression-cases.jsonl",
+  "attestation": {
+    "status": "unsigned",
+    "algorithm": "HMAC-SHA256",
+    "keyId": "skill-attestation-v1",
+    "note": "Signed only by the central Hub Skill Registry at publication; no signing key exists in this repository."
+  }
+}
