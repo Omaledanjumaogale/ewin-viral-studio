@@ -16,6 +16,7 @@ import type * as content from "../content.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as marketplace from "../marketplace.js";
 import type * as organizations from "../organizations.js";
+import type * as social from "../social.js";
 import type * as users from "../users.js";
 
 import type {
@@ -33,6 +34,7 @@ declare const fullApi: ApiFromModules<{
   "lib/auth": typeof lib_auth;
   marketplace: typeof marketplace;
   organizations: typeof organizations;
+  social: typeof social;
   users: typeof users;
 }>;
 

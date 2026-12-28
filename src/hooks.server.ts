@@ -19,7 +19,7 @@ async function getUserFromToken(token: string | undefined): Promise<ServerUser |
 }
 
 const memberPaths = ['/workspace', '/sell', '/withdraw', '/marketplace/order', '/settings', '/content', '/passport'];
-const ewinWorkspacePaths = ['/studio', '/sources', '/campaigns', '/hooks', '/assets', '/publishing', '/analytics', '/skills', '/software'];
+const ewinWorkspacePaths = ['/studio', '/sources', '/campaigns', '/hooks', '/assets', '/publishing', '/analytics', '/skills', '/software', '/social'];
 
 export const handle: Handle = async ({ event, resolve }) => {
 	const token = event.cookies.get(SESSION_COOKIE);

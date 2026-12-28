@@ -5,11 +5,11 @@ const optionalSecret = (value: string | undefined) => {
 	return trimmed ? trimmed : undefined;
 };
 
-/**
- * Server environment variables. SvelteKit reads these at runtime on Cloudflare Workers
- * from the Worker's Variables and Secrets, and from `.env` during local development.
- */
 export const variables = defineEnvVars({
+	MONID_API_KEY: {
+		schema: optionalSecret,
+		description: 'Optional Monid API key (server-side only). Enables social intelligence research. Rotate if exposed.'
+	},
 	ADMIN_SESSION_SECRET: {
 		schema: (value) => {
 			const secret = value?.trim();

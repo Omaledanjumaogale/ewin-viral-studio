@@ -200,5 +200,95 @@ export default defineSchema({
 		createdAt: v.string()
 	})
 		.index('by_owner', ['ownerEmail'])
-		.index('by_owner_id', ['ownerId'])
+		.index('by_owner_id', ['ownerId']),
+	socialSources: defineTable({
+		platform: v.string(),
+		externalId: v.optional(v.string()),
+		url: v.optional(v.string()),
+		sourceType: v.string(),
+		title: v.optional(v.string()),
+		author: v.optional(v.string()),
+		publishedAt: v.optional(v.string()),
+		firstSeenAt: v.string(),
+		lastSeenAt: v.string()
+	})
+		.index('by_platform', ['platform'])
+		.index('by_external', ['platform', 'externalId']),
+	socialResearchRuns: defineTable({
+		query: v.string(),
+		filters: v.optional(v.any()),
+		status: v.string(),
+		startedAt: v.string(),
+		finishedAt: v.optional(v.string()),
+		quotaUsed: v.number(),
+		summary: v.optional(v.string()),
+		error: v.optional(v.string()),
+		ownerEmail: v.optional(v.string())
+	})
+		.index('by_owner', ['ownerEmail'])
+		.index('by_status', ['status']),
+	socialResearchItems: defineTable({
+		runId: v.id('socialResearchRuns'),
+		sourceId: v.optional(v.id('socialSources')),
+		platform: v.string(),
+		relevance: v.optional(v.number()),
+		evidenceType: v.optional(v.string()),
+		themes: v.optional(v.array(v.string()))
+	}).index('by_run', ['runId']),
+	socialMetricSnapshots: defineTable({
+		entityId: v.string(),
+		platform: v.string(),
+		platformItemId: v.optional(v.string()),
+		sourceUrl: v.optional(v.string()),
+		observedAt: v.string(),
+		publishedAt: v.optional(v.string()),
+		views: v.optional(v.number()),
+		likes: v.optional(v.number()),
+		comments: v.optional(v.number()),
+		shares: v.optional(v.number()),
+		score: v.optional(v.number()),
+		metricSource: v.string(),
+		retrievalStatus: v.string()
+	})
+		.index('by_entity', ['entityId'])
+		.index('by_platform_item', ['platform', 'platformItemId']),
+	socialComments: defineTable({
+		sourceId: v.id('socialSources'),
+		externalCommentId: v.optional(v.string()),
+		parentId: v.optional(v.string()),
+		text: v.string(),
+		score: v.optional(v.number()),
+		createdAt: v.optional(v.string())
+	}).index('by_source', ['sourceId']),
+	contentEvidenceLinks: defineTable({
+		contentId: v.string(),
+		researchRunId: v.optional(v.id('socialResearchRuns')),
+		sourceId: v.optional(v.id('socialSources')),
+		createdAt: v.string()
+	}).index('by_content', ['contentId']),
+	contentHookVariants: defineTable({
+		contentId: v.string(),
+		hookText: v.string(),
+		hookCategory: v.optional(v.string()),
+		version: v.number(),
+		selected: v.boolean(),
+		createdAt: v.string()
+	}).index('by_content', ['contentId']),
+	contentPerformanceLinks: defineTable({
+		publishedContentId: v.string(),
+		platform: v.string(),
+		platformItemId: v.string(),
+		url: v.optional(v.string()),
+		createdAt: v.string()
+	}).index('by_content', ['publishedContentId']),
+	strategyRecommendations: defineTable({
+		evidence: v.optional(v.string()),
+		recommendation: v.string(),
+		confidence: v.optional(v.number()),
+		status: v.string(),
+		approver: v.optional(v.string()),
+		version: v.number(),
+		outcome: v.optional(v.string()),
+		createdAt: v.string()
+	}).index('by_status', ['status'])
 });
