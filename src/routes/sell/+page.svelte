@@ -2,12 +2,17 @@
 	import { useQuery, useMutation, useAction } from 'convex-svelte';
 	import { anyApi } from 'convex/server';
 	import { page } from '$app/state';
-	import { naira, statusLabel, statusClass, type SessionUser, errorMessage } from '#lib/marketplace';
+	import { formatMoney, toKobo, userCurrency, currencySymbol, statusLabel, statusClass, type SessionUser, errorMessage } from '#lib/marketplace';
 
 	const api = anyApi;
 	const user = $derived(page.data.user as SessionUser | null);
 	const token = $derived(page.data.sessionToken ?? '');
 	const email = $derived(user?.email ?? '');
+	const currency = $derived(userCurrency(user));
+	const fmt = (kobo: number) => formatMoney(kobo, currency);
+	const symbol = $derived(currencySymbol(currency));
+	const subPrice = $derived(currency === 'USD' ? '$10' : '₦10,000');
+	const minPrice = $derived(currency === 'USD' ? 1 : 1000);
 	const subscription = useQuery(api.marketplace.getSubscription, () => (token ? { token } : 'skip'));
 	const brands = useQuery(api.marketplace.myBrands, () => (token ? { token } : 'skip'));
 	const orders = useQuery(api.marketplace.myOrders, () => (token ? { token } : 'skip'));
@@ -15,6 +20,7 @@
 	const createBrand = useMutation(api.marketplace.createBrand);
 	const addBrandUpload = useMutation(api.marketplace.addBrandUpload);
 	const createOffer = useMutation(api.marketplace.createOffer);
+	const setBrandStatus = useMutation(api.marketplace.setBrandStatus);
 	const signMou = useMutation(api.marketplace.signMou);
 	const initializeSubscriptionPayment = useAction(api.marketplace.initializeSubscriptionPayment);
 	const verifySubscriptionPayment = useAction(api.marketplace.verifySubscriptionPayment);
@@ -26,6 +32,9 @@
 	let brandForm = $state({ name: '', description: '', websiteUrl: '', youtubeUrl: '', category: '' });
 	let uploadForm = $state({ brandId: '', kind: 'link', title: '', url: '', description: '' });
 	let offerForm = $state({ brandId: '', title: '', description: '', priceNaira: 25000, deliverableType: 'Video + poster + copy pack', approvalHours: 24 });
+	$effect(() => {
+		if (currency === 'USD' && offerForm.priceNaira === 25000) offerForm.priceNaira = 25;
+	});
 	let signNames = $state<Record<string, string>>({});
 
 	const myBrandsList = $derived(brands.data ?? []);
@@ -112,14 +121,50 @@
 				token,
 				title: offerForm.title,
 				description: offerForm.description,
-				priceKobo: Math.round(Number(offerForm.priceNaira) * 100),
+				priceKobo: toKobo(Number(offerForm.priceNaira), currency),
 				deliverableType: offerForm.deliverableType,
 				approvalHours: Number(offerForm.approvalHours)
 			});
-			notice = `Offer "${offerForm.title}" published at ${naira(Math.round(Number(offerForm.priceNaira) * 100))}.`;
+			notice = `Offer "${offerForm.title}" published at ${fmt(toKobo(Number(offerForm.priceNaira), currency))}.`;
 			offerForm = { ...offerForm, title: '', description: '', priceNaira: 25000 };
 		} catch (err) {
 			error = errorMessage(err, 'Could not create the offer.');
+		} finally {
+			busy = false;
+		}
+	}
+
+	function shareUrl(brand: { _id: string; hubUserId?: string; ownerId?: string }) {
+		const sellerRef = brand.hubUserId || brand.ownerId || '';
+		return `${window.location.origin}/marketplace/brand/${brand._id}${sellerRef ? '?seller=' + encodeURIComponent(sellerRef) : ''}`;
+	}
+
+	async function copyShareLink(brand: any) {
+		error = '';
+		notice = '';
+		try {
+			await navigator.clipboard.writeText(shareUrl(brand));
+			notice = `Share link for "${brand.name}" copied. Send it to your client.`;
+		} catch {
+			error = 'Clipboard is blocked. Open the public page and copy the URL from the address bar.';
+		}
+	}
+
+	function shareOnWhatsApp(brand: any) {
+		const text = `Check out ${brand.name} on E-WIN Viral Studio and order a content pack: ${shareUrl(brand)}`;
+		window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+	}
+
+	async function togglePublish(brand: any) {
+		error = '';
+		notice = '';
+		busy = true;
+		try {
+			const next = brand.status === 'published' ? 'draft' : 'published';
+			await setBrandStatus({ token, brandId: brand._id, status: next });
+			notice = next === 'published' ? `"${brand.name}" is published and its share link is live.` : `"${brand.name}" is unpublished. Its share link is hidden from clients.`;
+		} catch (err) {
+			error = errorMessage(err, 'Could not update the brand status.');
 		} finally {
 			busy = false;
 		}
@@ -148,7 +193,7 @@
 	{#if !user}
 		<div class="glass-strong rounded-2xl p-6 max-w-lg">
 			<h1 class="font-display text-2xl font-bold">Seller workspace</h1>
-			<p class="text-sm text-[var(--color-muted)] mt-2">Sign in or create an account to manage brands, uploads, offers and orders. Selling requires the ₦10,000 monthly subscription.</p>
+			<p class="text-sm text-[var(--color-muted)] mt-2">Sign in or create an account to manage brands, uploads, offers and orders. Selling requires the {subPrice} monthly subscription.</p>
 			<div class="mt-4 flex gap-2">
 				<a href="/login" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm">Sign in</a>
 				<a href="/signup" class="px-4 py-2.5 rounded-xl glass text-sm hover:bg-white/5">Create account</a>
@@ -180,7 +225,7 @@
 				<div>
 					<h2 class="font-display font-semibold text-lg">Monthly seller subscription</h2>
 					<p class="text-sm text-[var(--color-muted)] mt-1">
-						₦10,000 per month to publish brands, uploads and offers on the marketplace. Clients sign up free.
+						{subPrice} per month to publish brands, uploads and offers on the marketplace. Clients sign up free.
 					</p>
 					{#if subscription.data?.admin}
 						<p class="text-sm text-[#36D65C] mt-2">You are the platform admin. You sell without a subscription and keep 100% of admin orders.</p>
@@ -192,7 +237,7 @@
 				</div>
 				{#if !subscription.data?.active}
 					<button type="button" disabled={busy} onclick={subscribe} class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm disabled:opacity-60">
-						{busy ? 'Starting…' : 'Pay ₦10,000 for 30 days'}
+						{busy ? 'Starting…' : `Pay ${subPrice} for 30 days`}
 					</button>
 				{/if}
 			</div>
@@ -293,8 +338,8 @@
 				</div>
 				<div class="grid sm:grid-cols-3 gap-3">
 					<div>
-						<label for="offer-price" class="text-xs text-[var(--color-muted)] mb-1 block">Price in Naira (min ₦1,000)</label>
-						<input id="offer-price" type="number" min="1000" step="100" bind:value={offerForm.priceNaira} required class="w-full px-3 py-2 rounded-lg bg-white/5 border border-[var(--color-line)] text-sm" />
+						<label for="offer-price" class="text-xs text-[var(--color-muted)] mb-1 block">Price in {currency === 'USD' ? 'US Dollars' : 'Naira'} (min {symbol}{minPrice.toLocaleString()})</label>
+						<input id="offer-price" type="number" min={minPrice} step={currency === 'USD' ? 1 : 100} bind:value={offerForm.priceNaira} required class="w-full px-3 py-2 rounded-lg bg-white/5 border border-[var(--color-line)] text-sm" />
 					</div>
 					<div>
 						<label for="offer-type" class="text-xs text-[var(--color-muted)] mb-1 block">Deliverable</label>
@@ -329,17 +374,28 @@
 								<span class="text-[11px] px-2 py-0.5 rounded-full border {statusClass(item.brand.status ?? 'draft')}">{statusLabel(item.brand.status ?? 'draft')}</span>
 							</div>
 							<p class="text-xs text-[var(--color-muted)] mt-1">{item.brand.category ?? 'General'} · {item.uploads.length} material item(s)</p>
+							<div class="text-[11px] text-[var(--color-muted)] mt-1 break-all">Owner: {item.brand.ownerEmail} · Account ID: {item.brand.ownerId ?? '—'} · Hub ID: {item.brand.hubUserId ?? 'Not linked'}</div>
 							<ul class="mt-3 space-y-1.5 text-xs">
 								{#each item.offers as offer (offer._id)}
 									<li class="flex flex-wrap justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/5">
 										<span class="break-words">{offer.title} · {offer.approvalHours}h</span>
-										<span class="text-[#36D65C]">{naira(offer.priceKobo)}</span>
+										<span class="text-[#36D65C]">{fmt(offer.priceKobo)}</span>
 									</li>
 								{:else}
 									<li class="text-[var(--color-muted)]">No offers yet.</li>
 								{/each}
 							</ul>
-							<a href="/marketplace/brand/{item.brand._id}" class="inline-flex mt-3 text-xs text-[#36D65C] hover:underline">View public page ↗</a>
+							{#if item.brand.status === 'published'}
+								<p class="text-[11px] text-[var(--color-muted)] mt-2 break-all">Share URL: {shareUrl(item.brand)}</p>
+							{/if}
+							<div class="flex flex-wrap gap-2 mt-3">
+								<a href="/marketplace/brand/{item.brand._id}" class="px-2.5 py-1.5 rounded-lg glass text-xs hover:bg-white/10">View public page ↗</a>
+								{#if item.brand.status === 'published'}
+									<button type="button" onclick={() => copyShareLink(item.brand)} class="px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-xs">Copy share link</button>
+									<button type="button" onclick={() => shareOnWhatsApp(item.brand)} class="px-2.5 py-1.5 rounded-lg glass text-xs hover:bg-white/10">Share on WhatsApp</button>
+								{/if}
+								<button type="button" disabled={busy} onclick={() => togglePublish(item.brand)} class="px-2.5 py-1.5 rounded-lg glass text-xs hover:bg-white/10 disabled:opacity-60">{item.brand.status === 'published' ? 'Unpublish' : 'Publish'}</button>
+							</div>
 						</div>
 					{/each}
 				</div>
@@ -358,7 +414,7 @@
 							<div class="flex flex-wrap items-start justify-between gap-2">
 								<div class="min-w-0">
 									<div class="font-medium break-words">{o.brandName} — {o.offerTitle}</div>
-									<div class="text-xs text-[var(--color-muted)]">Client: {o.buyerEmail} · {naira(o.amountKobo)} · seller gets {naira(o.sellerAmountKobo)}</div>
+									<div class="text-xs text-[var(--color-muted)]">Client: {o.buyerEmail} · {fmt(o.amountKobo)} · seller gets {fmt(o.sellerAmountKobo)}</div>
 								</div>
 								<span class="text-xs px-2.5 py-1 rounded-full border {statusClass(o.status)}">{statusLabel(o.status)}</span>
 							</div>

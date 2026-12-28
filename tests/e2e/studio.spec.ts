@@ -1,8 +1,10 @@
 import { test, expect } from '@playwright/test';
-
-const BASE_URL = process.env.BASE_URL ?? 'http://localhost:4173';
+import { BASE_URL, SESSION_TOKEN, signIn } from './session';
 
 test('studio end-to-end: add source, run pipeline, download zip', async ({ page }) => {
+  test.skip(!SESSION_TOKEN, 'Set EWIN_SESSION_TOKEN to run the authenticated studio pipeline test.');
+  await signIn(page);
+
   // 1. Open the studio page.
   await page.goto(`${BASE_URL}/studio`);
 

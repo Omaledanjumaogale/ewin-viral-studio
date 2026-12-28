@@ -1,11 +1,11 @@
 /* E-WIN Viral Studio service worker: offline app shell, cached pages and images. */
-const VERSION = 'v5';
+const VERSION = 'v7';
 const CACHE_PREFIX = 'ewin-viral-studio-';
 const STATIC_CACHE = `${CACHE_PREFIX}static-${VERSION}`;
 const PAGES_CACHE = `${CACHE_PREFIX}pages-${VERSION}`;
 const IMAGES_CACHE = `${CACHE_PREFIX}images-${VERSION}`;
-const OFFLINE_URL = '/offline.html';
-const PRECACHE_STATIC = ['/offline.html', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png'];
+const OFFLINE_URL = '/offline';
+const PRECACHE_STATIC = ['/offline', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png'];
 const PRECACHE_PAGES = ['/', '/studio', '/guide', '/marketplace'];
 
 self.addEventListener('install', (event) => {
@@ -73,7 +73,8 @@ async function networkFirst(request, cacheName, fallbackUrl) {
 		const cached = await cache.match(request);
 		if (cached) return cached;
 		if (fallbackUrl) {
-			const fallback = await cache.match(fallbackUrl);
+			// The offline page lives in the static cache, so check all app caches.
+			const fallback = (await cache.match(fallbackUrl)) || (await caches.match(fallbackUrl));
 			if (fallback) return fallback;
 		}
 		return new Response('Offline', { status: 503, statusText: 'Offline', headers: { 'Content-Type': 'text/plain' } });

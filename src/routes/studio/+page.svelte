@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
-	import Toolkit from '#lib/components/Toolkit.svelte';
 import PosterPreview from '#lib/components/PosterPreview.svelte';
 
 	import MediaPreview from '#lib/components/MediaPreview.svelte';
@@ -13,6 +12,8 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 		toggleSourceSelection,
 		setSourceRights,
 		updateSourceTranscript,
+		addSourceHooks,
+		updateSourceContent,
 		setAssetStatus,
 		togglePlatform,
 		schedulePost,
@@ -34,11 +35,37 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 		brandPresenceOptions
 	} from '#lib/state.svelte';
 	import type { Asset, Source } from '#lib/data';
-	import { probeUpload, putBlob, downloadAssetFile, downloadBlob, formatBytes } from '#lib/media';
+	import type { HookCandidate, IngestResult, IngestSourceInput, TranscribeResult } from '#lib/ingest-types';
+	import {
+		analyzeText,
+		buildHookCandidates,
+		buildMarkdownNote,
+		buildScript,
+		buildSrt,
+		buildVtt,
+		formatDurationInput,
+		hooksToMarkdown,
+		stripMarkup
+	} from '#lib/analysis';
+	import {
+		probeUpload,
+		putBlob,
+		downloadAssetFile,
+		downloadBlob,
+		formatBytes,
+		extractAudioWav,
+		parseCaptionText
+	} from '#lib/media';
 	import { runProduction, PIPELINES, pipelineChoices, resolvePipelineKey, describeSource } from '#lib/pipeline';
 	import { exportCampaignZip } from '#lib/export';
 	import { notify } from '#lib/notify.svelte';
-	import { theme, toggleTheme } from '#lib/theme.svelte';
+	import { page } from '$app/state';
+	import { useMutation } from 'convex-svelte';
+	import { anyApi } from 'convex/server';
+
+	const api = anyApi;
+	const saveRun = useMutation(api.content.saveRun);
+	const sessionToken = $derived(page.data.sessionToken ?? '');
 
 	const sections = [
 		{ id: 'sources', n: '01', label: 'Sources' },
@@ -49,19 +76,22 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 		{ id: 'insights', n: '06', label: 'Insights' }
 	];
 
-	const briefExamples = [
-		'Turn trending AI skills into short explainer videos for young professionals.',
-		'Explain student budgeting in three quick tips for first-year students.',
-		'Share one graduate success story and the lesson behind it.',
-		'Show how a simple weekly planning habit helps entrepreneurs stay focused.'
-	];
-
-	const exampleCtas = ['Learn more at ewinproject.org', 'Start your free E-WIN skill check', 'Join the E-WIN community today'];
-
 	const pipelineEmoji: Record<string, string> = { A: '🌀', B: '📹', C: '📊', D: '🧪', E: '🎤', F: '📽️', G: '🖼️' };
-	const lightMode = $derived(theme.light);
 
 	onMount(() => {
+		try {
+			const reuse = sessionStorage.getItem('ewin_reuse_content');
+			if (reuse) {
+				sessionStorage.removeItem('ewin_reuse_content');
+				const item = JSON.parse(reuse) as { title?: string; text?: string };
+				if (item.text || item.title) {
+					updatePreferences({ brief: (item.text || item.title || '').slice(0, 2000), title: item.title?.slice(0, 62) ?? store.preferences.title });
+					notify('info', 'Content loaded', 'The saved content is loaded into the brief. Edit it and run again.');
+				}
+			}
+		} catch {
+			// ignore reuse data errors
+		}
 		const ewinPlatform = new URL(window.location.href).searchParams.get('ewinPlatform');
 		if (ewinPlatform) {
 			void (async () => {
@@ -99,6 +129,15 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 	let sourceError = $state('');
 	let transcriptEditId = $state('');
 	let transcriptDraft = $state('');
+	let urlBusy = $state(false);
+	let transcribeStage = $state('');
+	type ReaderTab = 'markdown' | 'script' | 'transcript' | 'hooks';
+	let activeSourceId = $state('');
+	let readerTab = $state<ReaderTab>('markdown');
+	let editorDraft = $state('');
+	let editorDirty = $state(false);
+	let readerNotice = $state('');
+	let readerError = $state('');
 
 	// Section 03/04 state
 	let runError = $state('');
@@ -146,6 +185,18 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 		return store.assets.filter((a) => !a.seed).slice(0, 12);
 	});
 	const sortedHooks = $derived([...store.hooks].sort((a, b) => b.score - a.score));
+	const activeSource = $derived(store.sources.find((s) => s.id === activeSourceId) ?? null);
+	const activeHooks = $derived(activeSource?.hooks ?? []);
+	const readerTabs = $derived.by(() => {
+		const s = activeSource;
+		if (!s) return [] as { id: ReaderTab; label: string }[];
+		const tabs: { id: ReaderTab; label: string }[] = [];
+		if (s.markdown || s.transcriptText) tabs.push({ id: 'markdown', label: 'Markdown' });
+		if (s.script || s.transcriptText) tabs.push({ id: 'script', label: 'Script' });
+		tabs.push({ id: 'transcript', label: 'Transcript' });
+		tabs.push({ id: 'hooks', label: `Hooks (${s.hooks?.length ?? 0})` });
+		return tabs;
+	});
 	const approvedAssets = $derived(store.assets.filter((a) => a.status === 'approved'));
 	const connectedPlatforms = $derived(store.platforms.filter((p) => p.connected));
 	const k = $derived(kpiSummary());
@@ -154,20 +205,166 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 	);
 	const maxCount = $derived(Math.max(1, ...statusCounts.map((s) => s.count)));
 
+	function sourceInput(s: Source, overrides: Partial<IngestSourceInput> = {}): IngestSourceInput {
+		return {
+			title: s.title,
+			url: s.url || s.fileName || 'Uploaded file',
+			platform: s.platform,
+			author: s.author,
+			durationSec: s.durationSec,
+			language: s.language,
+			captionType: s.captionType,
+			fetchedAt: s.fetchedAt,
+			description: s.description,
+			segments: s.segments ?? [],
+			keywords: s.assessment?.keywords,
+			...overrides
+		};
+	}
+
+	function contentForTab(s: Source, tab: ReaderTab) {
+		if (tab === 'transcript') return s.transcriptText ?? '';
+		if (tab === 'hooks') return hooksToMarkdown(s.hooks ?? []);
+		if (tab === 'script') {
+			return s.script || (s.transcriptText ? buildScript(sourceInput(s, s.segments?.length ? {} : { segments: [], bodyMarkdown: s.transcriptText })) : '');
+		}
+		return s.markdown || (s.transcriptText ? buildMarkdownNote(sourceInput(s, s.segments?.length ? {} : { segments: [], bodyMarkdown: s.transcriptText })) : '');
+	}
+
+	async function openReader(s: Source, tab?: ReaderTab, scroll = true) {
+		activeSourceId = s.id;
+		const next: ReaderTab = tab ?? (s.markdown ? 'markdown' : s.script ? 'script' : s.transcriptText ? 'transcript' : 'hooks');
+		readerTab = next;
+		editorDraft = contentForTab(s, next);
+		editorDirty = false;
+		readerNotice = '';
+		readerError = '';
+		if (scroll) {
+			await tick();
+			document.getElementById('reader')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+		}
+	}
+
+	function setReaderTab(tab: ReaderTab) {
+		if (!activeSource) return;
+		readerTab = tab;
+		editorDraft = contentForTab(activeSource, tab);
+		editorDirty = false;
+		readerNotice = '';
+		readerError = '';
+	}
+
+	function applyIngestHeader(source: Source, result: IngestResult | TranscribeResult) {
+		return {
+			author: result.ok ? ('author' in result ? result.author : source.author) : source.author,
+			description: 'description' in result ? result.description : source.description,
+			thumbnail: 'thumbnail' in result ? result.thumbnail : source.thumbnail,
+			durationSec: result.durationSec ?? source.durationSec,
+			duration: formatDurationInput(result.durationSec ?? source.durationSec),
+			language: result.language ?? source.language,
+			captionType: 'captionType' in result ? result.captionType : source.captionType,
+			fetchedAt: new Date().toISOString(),
+			transcriptText: result.transcriptText,
+			segments: result.segments,
+			markdown: result.markdown,
+			script: result.script,
+			srt: result.srt,
+			vtt: result.vtt,
+			assessment: result.assessment,
+			hooks: result.hooks,
+			warnings: result.warnings
+		};
+	}
+
 	async function addUrlSource(e: SubmitEvent) {
 		e.preventDefault();
+		if (urlBusy) return;
 		sourceError = '';
 		sourceNotice = '';
 		const value = urlInput.trim();
 		if (!/^https?:\/\/\S+\.\S+/.test(value)) {
-			sourceError = 'Enter a full link that starts with https:// and includes a domain. Example: https://example.com/talk/ai-future';
-			notify('error', 'Link not added', 'Enter a full link that starts with https:// and includes a domain.');
+			sourceError = 'Enter a full link that starts with https:// and includes a domain.';
+			notify('error', 'Link not added', sourceError);
 			return;
 		}
-		addSource({ title: value, type: 'url', platform: urlPlatform, rights: urlRights, url: value, kind: 'link', duration: '—' });
-		sourceNotice = `Link added with rights "${urlRights.replace('_', ' ')}". ${urlRights === 'cleared' ? 'It is ready for the pipeline.' : 'Change its rights to "cleared" before production.'}`;
-		notify('success', 'Link added', `${urlRights === 'cleared' ? 'Ready for the pipeline.' : 'Set rights to cleared before production.'}`);
-		urlInput = '';
+		urlBusy = true;
+		sourceNotice = 'Fetching the page or captions, transcribing when needed, then analysing hooks…';
+		try {
+			const response = await fetch('/api/ingest/url', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ url: value })
+			});
+			const data = (await response.json().catch(() => null)) as (IngestResult & { ok?: boolean; error?: string }) | null;
+			if (!response.ok || !data?.ok) throw new Error(data?.error || `The content could not be read (HTTP ${response.status}).`);
+			const result = data;
+			const source = addSource({
+				title: result.title || value,
+				type: 'url',
+				platform: result.platform || urlPlatform,
+				rights: urlRights,
+				url: value,
+				kind: result.kind === 'youtube' ? 'video' : result.kind === 'media' ? 'audio' : 'link',
+				...applyIngestHeader({} as Source, result)
+			});
+			const added = addSourceHooks(source.id, result.hooks, 6);
+			urlInput = '';
+			await openReader(store.sources.find((s) => s.id === source.id) ?? source, 'markdown', false);
+			sourceNotice = `Read "${source.title}": ${result.assessment.words.toLocaleString()} words, ${result.assessment.sentences} sentences, ${result.hooks.length} hook candidate(s), ${added} added to Hook lab. Rights are "${urlRights.replace('_', ' ')}".`;
+			notify('success', 'Content read & analysed', `${source.title} is in the reader. Edit the Markdown or script, then use it as your production brief.`);
+		} catch (err) {
+			sourceError = err instanceof Error ? err.message : 'The content could not be read.';
+			sourceNotice = '';
+			notify('error', 'Content fetch failed', sourceError);
+		} finally {
+			urlBusy = false;
+		}
+	}
+
+	async function transcribeUploadedSource(source: Source, file: File) {
+		if ((source.durationSec ?? 0) > 720) {
+			sourceNotice = `Added ${file.name}. It is longer than 12 minutes, so automatic transcription was skipped. Upload a shorter clip or an .srt/.vtt caption file.`;
+			notify('info', 'File added', 'Automatic transcription supports clips up to about 12 minutes.');
+			return;
+		}
+		try {
+			transcribeStage = 'Extracting 16 kHz audio in this browser…';
+			const extracted = await extractAudioWav(file, { maxSeconds: 720 });
+			transcribeStage = 'Transcribing speech with Workers AI Whisper…';
+			const response = await fetch('/api/ingest/transcribe', {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'audio/wav',
+					'X-File-Name': encodeURIComponent(file.name),
+					'X-Title': encodeURIComponent(source.title),
+					'X-Duration': String(extracted.durationSec)
+				},
+				body: extracted.blob
+			});
+			const data = (await response.json().catch(() => null)) as (TranscribeResult & { ok?: boolean; error?: string }) | null;
+			if (!response.ok || !data?.ok) throw new Error(data?.error || `Transcription failed (HTTP ${response.status}).`);
+			const result = data;
+			const warnings = [...(result.warnings ?? [])];
+			if (extracted.truncated) warnings.push('Only the first 12 minutes of audio were transcribed.');
+			const current = store.sources.find((s) => s.id === source.id) ?? source;
+			const patch = {
+				...applyIngestHeader(current, result),
+				durationSec: current.durationSec ?? extracted.durationSec,
+				duration: formatDurationInput(current.durationSec ?? extracted.durationSec),
+				captionType: 'whisper',
+				warnings
+			};
+			updateSourceContent(source.id, patch);
+			const added = addSourceHooks(source.id, result.hooks, 6);
+			await openReader(store.sources.find((s) => s.id === source.id) ?? current, 'markdown', false);
+			sourceNotice = `Transcribed ${file.name} with ${result.model || 'Whisper'}: ${result.assessment.words.toLocaleString()} words, ${result.segments.length} timed segment(s), ${added} hook(s) added to Hook lab.`;
+			notify('success', 'Transcription complete', `${file.name} is ready in the reader as Markdown, script, transcript, SRT and VTT.`);
+		} catch (err) {
+			const message = err instanceof Error ? err.message : 'Transcription did not finish.';
+			sourceError = `The file was added, but transcription did not finish: ${message}`;
+			sourceNotice = 'You can edit the transcript in the reader or upload an .srt/.vtt caption file.';
+			notify('warning', 'File added without transcript', message);
+		}
 	}
 
 	async function onUpload(e: Event) {
@@ -176,9 +373,13 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 		if (!file) return;
 		sourceError = '';
 		sourceNotice = '';
+		readerError = '';
 		uploadBusy = true;
 		try {
 			const probed = await probeUpload(file);
+			const isText = probed.kind === 'document' && /\.(txt|md|srt|vtt|json)$/i.test(file.name);
+			const parsed = isText ? parseCaptionText(await file.text(), file.name) : null;
+			const initialText = parsed?.transcriptText || probed.transcriptText;
 			const source = addSource({
 				title: `Uploaded: ${file.name}`,
 				type: uploadRights === 'licensed' ? 'licensed' : 'upload',
@@ -192,8 +393,11 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 				height: probed.height,
 				durationSec: probed.durationSec,
 				duration: probed.duration,
-				transcriptText: probed.transcriptText,
-				peaks: probed.peaks
+				transcriptText: initialText,
+				segments: parsed?.segments,
+				captionType: parsed ? 'uploaded-caption' : undefined,
+				peaks: probed.peaks,
+				warnings: probed.warnings
 			});
 			await putBlob(source.id, file);
 			source.blobId = source.id;
@@ -203,13 +407,43 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 				source.posterBlobId = posterId;
 			}
 			persist();
-			sourceNotice = `Added ${file.name} (${describeSource(source)}). Rights basis: ${uploadRights === 'licensed' ? 'licensed library (cleared)' : uploadRights.replace('_', ' ')}.${probed.warnings.length ? ` ${probed.warnings.join(' ')}` : ''}`;
-			notify('success', 'File added', `${file.name} is now in the source library.`);
+			const current = store.sources.find((s) => s.id === source.id) ?? source;
+			if (initialText && probed.kind === 'document') {
+				const segments = parsed?.segments ?? [];
+				const inputData = sourceInput(current, segments.length ? { segments } : { segments: [], bodyMarkdown: initialText });
+				const assessment = analyzeText(initialText, { durationSec: current.durationSec });
+				const hooks = buildHookCandidates(segments, initialText, 12);
+				updateSourceContent(source.id, {
+					transcriptText: initialText,
+					segments,
+					markdown: buildMarkdownNote(inputData),
+					script: buildScript(inputData),
+					srt: segments.length ? buildSrt(segments) : undefined,
+					vtt: segments.length ? buildVtt(segments) : undefined,
+					assessment: { ...assessment, hookCount: hooks.length },
+					hooks,
+					language: assessment.language === 'Unknown' ? current.language : assessment.language,
+					captionType: 'uploaded-caption'
+				});
+				const added = addSourceHooks(source.id, hooks, 6);
+				await openReader(store.sources.find((s) => s.id === source.id) ?? current, segments.length ? 'markdown' : 'transcript', false);
+				sourceNotice = `Read ${file.name}: ${assessment.words.toLocaleString()} words, ${segments.length} timed segment(s), ${added} hook(s) added to Hook lab.`;
+				notify('success', 'Caption file read', `${file.name} is now editable Markdown, script and transcript.`);
+			} else if (probed.kind === 'video' || probed.kind === 'audio') {
+				await openReader(current, 'transcript', false);
+				sourceNotice = `Added ${file.name} (${describeSource(current)}). Extracting audio and transcribing with Whisper…`;
+				notify('info', 'Transcribing media', `${file.name} is in the library. Whisper is turning the speech into text.`);
+				await transcribeUploadedSource(current, file);
+			} else {
+				sourceNotice = `Added ${file.name} (${describeSource(current)}). Rights basis: ${uploadRights === 'licensed' ? 'licensed library (cleared)' : uploadRights.replace('_', ' ')}.${probed.warnings.length ? ` ${probed.warnings.join(' ')}` : ''}`;
+				notify('success', 'File added', `${file.name} is now in the source library.`);
+			}
 		} catch (err) {
 			sourceError = err instanceof Error ? err.message : 'The file could not be read.';
 			notify('error', 'Upload failed', sourceError);
 		} finally {
 			uploadBusy = false;
+			transcribeStage = '';
 			input.value = '';
 		}
 	}
@@ -232,15 +466,133 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 		notify('success', 'Transcript saved', 'Hooks and research will use this text in the next run.');
 	}
 
+	async function saveReader() {
+		if (!activeSource) return;
+		const s = activeSource;
+		const draft = editorDraft;
+		const tab = readerTab;
+		readerError = '';
+		if (!draft.trim()) {
+			readerError = 'Write or paste content before saving.';
+			return;
+		}
+		const bodyText = draft.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '').trim();
+		const plainText =
+			tab === 'transcript'
+				? draft.trim()
+				: tab === 'markdown'
+					? bodyText
+							.split('\n')
+							.filter((line) => !/^\s*\|/.test(line) && !/^#{1,6}\s+(Video Details|Description|Keywords|Transcript|Content)\b/i.test(line.trim()))
+							.join('\n')
+					: draft.split('\n').filter((line) => {
+							const t = line.trim();
+							return t && !/^(# SCRIPT|Source:|Platform:|Duration:|## Hook options|## Script)/i.test(t) && !/^\d+\.\s*\[/.test(t);
+						}).join('\n');
+		const unchangedTranscript = tab === 'transcript' && draft.trim() === (s.transcriptText ?? '').trim();
+		const segments = unchangedTranscript ? s.segments ?? [] : [];
+		const hooks = buildHookCandidates(segments.length ? segments : undefined, plainText, 12);
+		const assessment = analyzeText(plainText, {
+			durationSec: s.durationSec,
+			language: s.language,
+			hookCount: hooks.length
+		});
+		const patch: Partial<Source> = {
+			assessment: { ...assessment, language: s.language || assessment.language },
+			hooks,
+			warnings: s.warnings
+		};
+		if (tab === 'transcript') {
+			patch.transcriptText = draft.trim();
+			if (segments.length) {
+				patch.segments = segments;
+				patch.srt = s.srt || buildSrt(segments);
+				patch.vtt = s.vtt || buildVtt(segments);
+				patch.markdown = buildMarkdownNote(sourceInput(s, { segments }));
+				patch.script = buildScript(sourceInput(s, { segments }));
+			} else {
+				patch.segments = [];
+				patch.srt = '';
+				patch.vtt = '';
+				patch.markdown = buildMarkdownNote(sourceInput(s, { segments: [], bodyMarkdown: draft.trim() }));
+				patch.script = buildScript(sourceInput(s, { segments: [], bodyMarkdown: draft.trim() }));
+			}
+		} else if (tab === 'markdown') {
+			patch.markdown = draft;
+			if (!s.transcriptText?.trim()) patch.transcriptText = plainText;
+		} else if (tab === 'script') {
+			patch.script = draft;
+			if (!s.transcriptText?.trim()) patch.transcriptText = plainText;
+		}
+		updateSourceContent(s.id, patch);
+		const updated = store.sources.find((item) => item.id === s.id) ?? s;
+		const added = addSourceHooks(s.id, hooks, 4);
+		editorDirty = false;
+		readerNotice = `Saved ${tab} and re-analysed: ${assessment.words.toLocaleString()} words, ${assessment.sentences} sentences, ${hooks.length} hook(s)${added ? `, ${added} new hook(s) added to Hook lab` : ''}.`;
+		openReader(updated, tab, false);
+		readerNotice = `Saved ${tab} and re-analysed: ${assessment.words.toLocaleString()} words, ${assessment.sentences} sentences, ${hooks.length} hook(s)${added ? `, ${added} new hook(s) added to Hook lab` : ''}.`;
+		notify('success', 'Content saved', `The edited ${tab} is saved. The production pipeline now uses the updated text.`);
+	}
+
+	async function copyReader() {
+		if (!activeSource) return;
+		const text = readerTab === 'hooks' ? hooksToMarkdown(activeHooks) : editorDraft;
+		if (!text.trim()) {
+			readerError = 'There is no text to copy in this tab.';
+			return;
+		}
+		try {
+			await navigator.clipboard.writeText(text);
+			notify('success', 'Copied', `${readerTab} copied to the clipboard.`);
+		} catch {
+			readerError = 'The clipboard is blocked in this browser. Select the text and copy it manually.';
+		}
+	}
+
+	function downloadSourceText(s: Source, kind: 'markdown' | 'script' | 'transcript' | 'srt' | 'vtt') {
+		const content =
+			kind === 'markdown' ? contentForTab(s, 'markdown')
+			: kind === 'script' ? contentForTab(s, 'script')
+			: kind === 'srt' ? (s.srt || buildSrt(s.segments ?? []))
+			: kind === 'vtt' ? (s.vtt || buildVtt(s.segments ?? []))
+			: (s.transcriptText ?? '');
+		if (!content.trim()) {
+			readerError = `There is no ${kind} content to download for this source.`;
+			notify('warning', 'Nothing to download', readerError);
+			return;
+		}
+		const ext = kind === 'srt' ? 'srt' : kind === 'vtt' ? 'vtt' : kind === 'transcript' ? 'txt' : 'md';
+		const slug = s.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'source';
+		downloadBlob(new Blob([content], { type: 'text/plain;charset=utf-8' }), `${slug}.${kind === 'markdown' ? '' : kind + '.'}${ext}`);
+		notify('success', 'Download started', `${kind} file for ${s.title}`);
+	}
+
+	async function useSourceAsBrief(s: Source) {
+		const selected = store.preferences.selectedSourceIds.includes(s.id);
+		if (!selected) toggleSourceSelection(s.id, true);
+		const summary = s.assessment?.summary || s.transcriptText?.slice(0, 900) || stripMarkup(s.script || s.markdown || '').slice(0, 900);
+		const hooksLine = (s.hooks ?? []).slice(0, 3).map((h) => `"${h.text}"`).join('; ');
+		const keywords = (s.assessment?.keywords ?? []).slice(0, 8).join(', ');
+		const brief = [
+			`Repurpose this source into an original E-WIN Project content piece.`,
+			`Source: ${s.title}${s.author ? ` by ${s.author}` : ''}`,
+			`Summary: ${summary}`,
+			hooksLine ? `Strong hook angles: ${hooksLine}` : '',
+			keywords ? `Key topics: ${keywords}` : '',
+			`Write a fresh angle for the selected audience, keep the claims accurate and respect the "${s.rights.replace('_', ' ')}" rights status.`
+		].filter(Boolean).join('\n');
+		updatePreferences({ brief: brief.slice(0, 2000), title: s.title.slice(0, 62) });
+		notify('success', 'Loaded into production brief', `${s.title} is selected as a source and its summary, hooks and topics now drive the brief.`);
+		await tick();
+		document.getElementById('settings')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+	}
+
 	function clearSamples() {
 		dropSeedWorkspace();
 		sourceNotice = 'Sample records removed. The workspace now holds only your own data.';
 		notify('info', 'Sample records removed', 'The workspace now holds only your own data.');
 	}
 
-	function useExampleBrief(text: string) {
-		updatePreferences({ brief: text, title: text.split(/[.!?]/)[0].slice(0, 62) });
-	}
 
 	async function startRun() {
 		if (isRunning) return;
@@ -256,6 +608,28 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 			return;
 		}
 		const fileCount = store.run?.output?.assetIds?.length ?? 0;
+		if (sessionToken) {
+			try {
+				const ids = store.run?.output?.assetIds ?? [];
+				const items = ids.map((id) => store.assets.find((a) => a.id === id)).filter(Boolean).map((a) => ({
+					title: a!.name,
+					kind: a!.type,
+					format: a!.format,
+					hook: a!.hook ?? store.preferences.title,
+					text: [a!.hook, store.preferences.brief, a!.notes].filter(Boolean).join('\n\n')
+				}));
+				if (items.length) {
+					await saveRun({
+						token: sessionToken,
+						campaignId: store.run?.output?.campaignId,
+						campaignName: store.run?.output?.title ?? store.preferences.title ?? 'Production run',
+						items
+					});
+				}
+			} catch {
+				// the local run still succeeds if content saving is unavailable
+			}
+		}
 		notify('success', 'Production complete', `${fileCount} file(s) are ready to preview and download.`, {
 			action: { label: 'View outputs', href: '#outputs' }
 		});
@@ -376,7 +750,7 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 	function createNewCampaign() {
 		const newCampaign = createCampaign({
 			name: 'New Campaign',
-			brief: 'Turn trending AI skills into short explainer videos for young professionals.',
+			brief: store.preferences.brief || store.preferences.title || 'New campaign',
 			audience: store.preferences.audience,
 			franchise: store.preferences.franchise
 		});
@@ -391,25 +765,6 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 		<h1 class="font-display text-2xl sm:text-3xl font-bold mt-1">Production workflow</h1>
 		<p class="text-sm text-[var(--color-muted)] mt-1">Sources → settings → run → download. Follow the sections from top to bottom.</p>
 	</div>
-	<button
-		type="button"
-		class="p-2 rounded-lg glass hover:bg-white/10 transition-colors shrink-0 text-gray-300"
-		aria-label={lightMode ? 'Switch to dark theme' : 'Switch to light theme'}
-		title={lightMode ? 'Switch to dark theme' : 'Switch to light theme'}
-		aria-pressed={lightMode}
-		onclick={toggleTheme}
-	>
-		{#if lightMode}
-			<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-				<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-			</svg>
-		{:else}
-			<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-				<circle cx="12" cy="12" r="4" />
-				<path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
-			</svg>
-		{/if}
-	</button>
 </div>
 
 <div class="mb-5 flex flex-wrap items-center justify-between gap-2">
@@ -458,38 +813,6 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 		</div>
 	</div>
 
-	<Toolkit title="Source library guide" summary="What each source type, rights status and example input means">
-		<div class="grid md:grid-cols-2 gap-4">
-			<div>
-				<div class="font-medium text-[#EAF5EE]">Source types</div>
-				<ul class="mt-2 space-y-1.5 list-disc pl-4">
-					<li><strong class="text-[#EAF5EE]">Upload file</strong> — your own video, audio, image, transcript or caption file. We read real duration, size, a poster frame, waveform peaks and text.</li>
-					<li><strong class="text-[#EAF5EE]">Permitted link</strong> — a public URL you are allowed to reference (for example a talk page or article). A link gives the pipeline its title and any transcript you add.</li>
-					<li><strong class="text-[#EAF5EE]">Licensed library file</strong> — a file from a library you have licensed. Choose "Licensed library" as the rights basis when you upload.</li>
-				</ul>
-			</div>
-			<div>
-				<div class="font-medium text-[#EAF5EE]">Rights status options</div>
-				<ul class="mt-2 space-y-1.5 list-disc pl-4">
-					<li><strong class="text-[#36D65C]">cleared</strong> — you own it or have written permission. Only cleared sources enter production.</li>
-					<li><strong class="text-yellow-300">pending_review</strong> — you still need to confirm permission. It stays blocked until you change it.</li>
-					<li><strong class="text-red-300">restricted</strong> — the licence does not allow this use. Do not use it.</li>
-					<li><strong>unknown</strong> — no rights information. Treat it as blocked.</li>
-					<li><strong class="text-orange-200">expired</strong> — permission has run out. Blocked.</li>
-				</ul>
-			</div>
-		</div>
-		<div class="pt-2 border-t border-[var(--color-line)]/60">
-			<div class="font-medium text-[#EAF5EE]">Example inputs</div>
-			<ul class="mt-2 space-y-1 list-disc pl-4">
-				<li>Upload: <code>career-skills-interview.mp4</code>, rights = <code>cleared</code> → duration, size and poster frame are read automatically.</li>
-				<li>Upload: <code>episode-notes.srt</code> → the clean transcript text is attached as a document source for hook detection.</li>
-				<li>Link: <code>https://example.com/talk/ai-future</code>, platform = YouTube, rights = <code>pending_review</code>. Change it to <code>cleared</code> only when you have permission.</li>
-				<li>Optional transcript: open a source with "Transcript" and paste what is said. Hooks come from this real text.</li>
-			</ul>
-			<p class="mt-2">Files stay in this browser (IndexedDB). Sample sources are removed automatically when you add your first real source.</p>
-		</div>
-	</Toolkit>
 
 	{#if sourceNotice}
 		<div role="status" class="mt-4 px-4 py-2.5 rounded-xl bg-[#0B8F45]/20 border border-[#36D65C]/30 text-sm text-[#36D65C]">{sourceNotice}</div>
@@ -500,11 +823,12 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 
 	<div class="mt-4 grid lg:grid-cols-2 gap-4">
 		<form class="glass rounded-2xl p-4 sm:p-5" onsubmit={addUrlSource}>
-			<h3 class="font-display font-semibold mb-3">Add a permitted link</h3>
+			<h3 class="font-display font-semibold mb-1">Read, assess &amp; repurpose a link</h3>
+			<p class="text-xs text-[var(--color-muted)] mb-3">Paste a YouTube, article, podcast or other public URL. The reader fetches captions or page text, transcribes when needed, builds Markdown and a script, scores hooks and opens the editor.</p>
 			<div class="grid sm:grid-cols-[1fr_auto_auto] gap-2 items-end">
 				<div>
-					<label for="src-url" class="text-xs text-[var(--color-muted)] mb-1 block">Link URL</label>
-					<input id="src-url" bind:value={urlInput} placeholder="https://example.com/talk/ai-future" class="w-full px-3 py-2 rounded-lg bg-white/5 border border-[var(--color-line)] text-sm placeholder:text-[var(--color-muted)]" />
+					<label for="src-url" class="text-xs text-[var(--color-muted)] mb-1 block">Content URL</label>
+					<input id="src-url" bind:value={urlInput} placeholder="https://…" class="w-full px-3 py-2 rounded-lg bg-white/5 border border-[var(--color-line)] text-sm placeholder:text-[var(--color-muted)]" />
 				</div>
 				<div>
 					<label for="src-platform" class="text-xs text-[var(--color-muted)] mb-1 block">Platform</label>
@@ -519,7 +843,7 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 					</select>
 				</div>
 			</div>
-			<button type="submit" class="mt-3 px-4 py-2 rounded-lg bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm">Add link</button>
+			<button type="submit" disabled={urlBusy} class="mt-3 px-4 py-2 rounded-lg bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm disabled:opacity-60">{urlBusy ? 'Reading, transcribing & analysing…' : 'Fetch, analyse & edit'}</button>
 		</form>
 
 		<div class="glass rounded-2xl p-4 sm:p-5">
@@ -539,8 +863,8 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 					</select>
 				</div>
 			</div>
-			<p class="text-xs text-[var(--color-muted)] mt-2">
-				{uploadBusy ? 'Reading file metadata, poster frame and waveform…' : 'The file stays on this device. The pipeline uses its real frame, waveform and text.'}
+			<p class="text-xs text-[var(--color-muted)] mt-2" role="status" aria-live="polite">
+				{uploadBusy ? (transcribeStage || 'Reading file metadata, poster frame and waveform…') : 'Video and audio files are transcribed automatically with Workers AI Whisper (up to about 12 minutes). Caption files (.srt, .vtt, .txt, .md, .json) become editable Markdown and scripts. Media stays on this device except the extracted audio sent for transcription.'}
 			</p>
 		</div>
 	</div>
@@ -610,7 +934,8 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 								</select>
 							</td>
 							<td class="px-4 py-3 text-right whitespace-nowrap">
-								<button type="button" onclick={() => startTranscriptEdit(s)} class="text-xs text-[#36D65C] hover:underline px-1.5">{s.transcriptText ? 'Edit transcript' : 'Add transcript'}</button>
+								<button type="button" onclick={() => openReader(s)} class="text-xs text-[#EAF5EE] hover:text-[#36D65C] hover:underline px-1.5">{s.markdown || s.script || s.hooks?.length ? 'Read / edit' : 'Open reader'}</button>
+								<button type="button" onclick={() => startTranscriptEdit(s)} class="text-xs text-[#36D65C] hover:underline px-1.5">{s.transcriptText ? 'Quick edit' : 'Add transcript'}</button>
 								<button type="button" onclick={() => removeSourceRow(s.id)} class="text-xs text-red-300 hover:underline px-1.5">Remove</button>
 							</td>
 						</tr>
@@ -667,7 +992,8 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 								{#each rightsOptions as r}<option value={r}>{r.replace('_', ' ')}</option>{/each}
 							</select>
 						</div>
-						<button type="button" onclick={() => startTranscriptEdit(s)} class="text-xs text-[#36D65C] hover:underline px-1.5 py-1.5">{s.transcriptText ? 'Edit transcript' : 'Add transcript'}</button>
+						<button type="button" onclick={() => openReader(s)} class="text-xs text-[#EAF5EE] hover:text-[#36D65C] hover:underline px-1.5 py-1.5">{s.markdown || s.script || s.hooks?.length ? 'Read / edit' : 'Open reader'}</button>
+						<button type="button" onclick={() => startTranscriptEdit(s)} class="text-xs text-[#36D65C] hover:underline px-1.5 py-1.5">{s.transcriptText ? 'Quick edit' : 'Add transcript'}</button>
 						<button type="button" onclick={() => removeSourceRow(s.id)} class="text-xs text-red-300 hover:underline px-1.5 py-1.5">Remove</button>
 					</div>
 				</article>
@@ -677,6 +1003,112 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 			<div class="p-6 text-center text-sm text-[var(--color-muted)]">No sources yet. Upload a file or add a link above.</div>
 		{/if}
 	</div>
+
+	{#if activeSource}
+		<div id="reader" class="mt-5 glass-strong rounded-2xl p-4 sm:p-5 scroll-mt-24">
+			<div class="flex flex-wrap items-start justify-between gap-3">
+				<div class="min-w-0">
+					<div class="text-xs font-mono text-[#36D65C]">CONTENT READER &amp; EDITOR</div>
+					<h3 class="font-display text-lg sm:text-xl font-bold mt-1 break-words">{activeSource.title}</h3>
+					<div class="text-xs text-[var(--color-muted)] mt-1 flex flex-wrap gap-x-2 gap-y-1">
+						<span>{activeSource.platform}</span>
+						{#if activeSource.author}<span>· {activeSource.author}</span>{/if}
+						{#if activeSource.duration && activeSource.duration !== '—'}<span>· {activeSource.duration}</span>{/if}
+						{#if activeSource.language}<span>· {activeSource.language}</span>{/if}
+						{#if activeSource.captionType}<span>· {activeSource.captionType}</span>{/if}
+						<span>· rights: {activeSource.rights.replace('_', ' ')}</span>
+					</div>
+				</div>
+				<div class="flex flex-wrap gap-2">
+					<button type="button" onclick={() => useSourceAsBrief(activeSource)} class="px-3 py-2 rounded-lg bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-xs">Use as production brief</button>
+					<button type="button" onclick={() => openReader(activeSource, readerTab, false)} class="px-3 py-2 rounded-lg glass text-xs hover:bg-white/10">Reload saved</button>
+				</div>
+			</div>
+
+			{#if activeSource.assessment}
+				<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 mt-4 text-sm">
+					<div class="p-3 rounded-xl bg-white/5 border border-[var(--color-line)]"><div class="text-[11px] text-[var(--color-muted)]">Words</div><div class="font-display text-lg font-bold text-[#36D65C]">{activeSource.assessment.words.toLocaleString()}</div></div>
+					<div class="p-3 rounded-xl bg-white/5 border border-[var(--color-line)]"><div class="text-[11px] text-[var(--color-muted)]">Sentences</div><div class="font-display text-lg font-bold">{activeSource.assessment.sentences.toLocaleString()}</div></div>
+					<div class="p-3 rounded-xl bg-white/5 border border-[var(--color-line)]"><div class="text-[11px] text-[var(--color-muted)]">Read time</div><div class="font-display text-lg font-bold">{activeSource.assessment.readingMinutes} min</div></div>
+					<div class="p-3 rounded-xl bg-white/5 border border-[var(--color-line)]"><div class="text-[11px] text-[var(--color-muted)]">Speaking pace</div><div class="font-display text-lg font-bold">{activeSource.assessment.speakingWpm ? activeSource.assessment.speakingWpm + ' wpm' : '—'}</div></div>
+					<div class="p-3 rounded-xl bg-white/5 border border-[var(--color-line)]"><div class="text-[11px] text-[var(--color-muted)]">Questions</div><div class="font-display text-lg font-bold">{activeSource.assessment.questions}</div></div>
+					<div class="p-3 rounded-xl bg-white/5 border border-[var(--color-line)]"><div class="text-[11px] text-[var(--color-muted)]">Hooks found</div><div class="font-display text-lg font-bold text-[#36D65C]">{activeSource.hooks?.length ?? activeSource.assessment.hookCount}</div></div>
+				</div>
+				{#if activeSource.assessment.summary}
+					<p class="mt-3 text-sm text-[var(--color-muted)] leading-relaxed"><span class="text-[#EAF5EE] font-medium">Assessment summary:</span> {activeSource.assessment.summary}</p>
+				{/if}
+				{#if activeSource.assessment.keywords?.length}
+					<div class="flex flex-wrap gap-1.5 mt-3" aria-label="Keywords">
+						{#each activeSource.assessment.keywords as word}<span class="px-2 py-0.5 rounded-full bg-[#0B8F45]/20 border border-[#36D65C]/25 text-[11px] text-[#36D65C]">{word}</span>{/each}
+					</div>
+				{/if}
+			{:else}
+				<p class="mt-4 text-sm text-[var(--color-muted)] p-3 rounded-xl bg-white/5 border border-[var(--color-line)]">No content has been fetched or transcribed for this source yet. Paste its transcript below, save, and the reader will assess it and score hooks.</p>
+			{/if}
+
+			{#if activeSource.warnings?.length}
+				<div class="mt-3 px-3 py-2 rounded-xl bg-yellow-500/10 border border-yellow-500/30 text-xs text-yellow-200">
+					{#each activeSource.warnings as warning}<div>• {warning}</div>{/each}
+				</div>
+			{/if}
+			{#if readerNotice}<div role="status" class="mt-3 px-3 py-2.5 rounded-xl bg-[#0B8F45]/20 border border-[#36D65C]/30 text-sm text-[#36D65C]">{readerNotice}</div>{/if}
+			{#if readerError}<div role="alert" class="mt-3 px-3 py-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-sm text-red-200">{readerError}</div>{/if}
+
+			<div class="mt-4 flex flex-wrap items-center justify-between gap-2">
+				<div class="flex flex-wrap gap-1.5" role="tablist" aria-label="Content views">
+					{#each readerTabs as tab}
+						<button type="button" role="tab" aria-selected={readerTab === tab.id} onclick={() => setReaderTab(tab.id)} class="px-3 py-2 rounded-lg text-xs border {readerTab === tab.id ? 'bg-[#0B8F45]/35 border-[#36D65C]/50 text-[#36D65C]' : 'glass border-transparent hover:bg-white/10'}">{tab.label}</button>
+					{/each}
+				</div>
+				<div class="flex flex-wrap gap-2">
+					{#if readerTab !== 'hooks'}
+						<button type="button" onclick={saveReader} class="px-3 py-2 rounded-lg bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-xs">Save &amp; re-analyse</button>
+					{/if}
+					<button type="button" onclick={copyReader} class="px-3 py-2 rounded-lg glass text-xs hover:bg-white/10">Copy {readerTab}</button>
+				</div>
+			</div>
+
+			{#if readerTab === 'hooks'}
+				<div class="mt-3 space-y-2">
+					<div class="flex flex-wrap items-center justify-between gap-2">
+						<p class="text-xs text-[var(--color-muted)]">Scored hook candidates from this source. Add the strongest ones to the Hook lab; the production run ranks them with your other hooks.</p>
+						<button type="button" onclick={() => { const added = addSourceHooks(activeSource.id, activeHooks, 12); readerNotice = added ? `Added ${added} hook(s) to Hook lab.` : 'Every hook from this source is already in Hook lab.'; notify('success', 'Hooks added', readerNotice); }} class="px-3 py-2 rounded-lg glass text-xs hover:bg-white/10">Add all to Hook lab</button>
+					</div>
+					{#if activeHooks.length === 0}
+						<p class="text-sm text-[var(--color-muted)] p-3 rounded-xl bg-white/5 border border-[var(--color-line)]">No hook candidates yet. Fetch or transcribe this source, or save an edited transcript to detect hooks.</p>
+					{:else}
+						{#each activeHooks as hook, index (index + hook.text)}
+							<div class="p-3 rounded-xl bg-white/5 border border-[var(--color-line)]">
+								<div class="flex flex-wrap items-start justify-between gap-2">
+									<p class="text-sm min-w-0 flex-1">“{hook.text}”</p>
+									<span class="font-mono text-sm text-[#36D65C]">{hook.score.toFixed(2)}</span>
+								</div>
+								<div class="flex flex-wrap items-center justify-between gap-2 mt-1.5">
+									<span class="text-xs text-[var(--color-muted)]">{hook.timeRange}</span>
+									<button type="button" onclick={() => { const added = addSourceHooks(activeSource.id, [hook], 1); readerNotice = added ? 'Hook added to Hook lab.' : 'This hook is already in Hook lab.'; notify(added ? 'success' : 'info', added ? 'Hook added' : 'Already in Hook lab', readerNotice); }} class="text-xs text-[#36D65C] hover:underline">Add to Hook lab</button>
+								</div>
+							</div>
+						{/each}
+					{/if}
+				</div>
+			{:else}
+				<div class="mt-3">
+					<label for="reader-editor" class="sr-only">Edit {readerTab} for {activeSource.title}</label>
+					<textarea id="reader-editor" rows="14" bind:value={editorDraft} oninput={() => (editorDirty = true)} class="w-full px-3 py-3 rounded-xl bg-[#07110C]/70 border border-[var(--color-line)] text-sm font-mono leading-relaxed resize-y min-h-[260px] max-h-[70vh]" placeholder={readerTab === 'transcript' ? 'Paste or edit the transcript…' : 'Edit the ' + readerTab + '…'}></textarea>
+					<div class="flex flex-wrap items-center justify-between gap-2 mt-2 text-xs text-[var(--color-muted)]">
+						<span>{editorDraft.length.toLocaleString()} characters{editorDirty ? ' · unsaved changes' : ''}</span>
+						<div class="flex flex-wrap gap-2">
+							<button type="button" onclick={() => downloadSourceText(activeSource, 'markdown')} class="px-2.5 py-1.5 rounded-lg glass hover:bg-white/10">Markdown .md</button>
+							<button type="button" onclick={() => downloadSourceText(activeSource, 'script')} class="px-2.5 py-1.5 rounded-lg glass hover:bg-white/10">Script .md</button>
+							<button type="button" onclick={() => downloadSourceText(activeSource, 'transcript')} class="px-2.5 py-1.5 rounded-lg glass hover:bg-white/10">Transcript .txt</button>
+							{#if activeSource.srt || activeSource.segments?.length}<button type="button" onclick={() => downloadSourceText(activeSource, 'srt')} class="px-2.5 py-1.5 rounded-lg glass hover:bg-white/10">Captions .srt</button>{/if}
+							{#if activeSource.vtt || activeSource.segments?.length}<button type="button" onclick={() => downloadSourceText(activeSource, 'vtt')} class="px-2.5 py-1.5 rounded-lg glass hover:bg-white/10">Captions .vtt</button>{/if}
+						</div>
+					</div>
+				</div>
+			{/if}
+		</div>
+	{/if}
 </section>
 
 <!-- 02 SETTINGS -->
@@ -687,57 +1119,18 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 		<p class="text-sm text-[var(--color-muted)] mt-1">Choose what to make. Each dropdown is a preference the pipeline reads automatically.</p>
 	</div>
 
-	<Toolkit title="Settings guide" summary="Every dropdown explained, with example inputs" open={false}>
-		<div class="grid md:grid-cols-2 gap-4">
-			<div class="space-y-2">
-				<p><strong class="text-[#EAF5EE]">Campaign title</strong> — optional. Used in filenames. Example: <code>AI Skills for Graduates — Launch</code>.</p>
-				<p><strong class="text-[#EAF5EE]">Brief</strong> — what the content should say, who it is for and what action you want. Write 1–3 sentences. Example: <em>"Explain student budgeting in three quick tips for first-year students."</em></p>
-				<p><strong class="text-[#EAF5EE]">Objective</strong> — the shape of the result: short-form video campaign, long-form explainer, multi-source editorial, audio-to-content or repackaging from a master. This also helps Auto choose a pipeline.</p>
-				<p><strong class="text-[#EAF5EE]">Pipeline</strong> — Auto picks the best route from your sources. Pick A–G to force a route: A topic→campaign, B link/upload→assets, C multi-source editorial, D batch variations, E audio-to-content, F film editorial, G repackaging.</p>
-				<p><strong class="text-[#EAF5EE]">Franchise / audience</strong> — the E-WIN series label and who the post is for. Example: franchise "Money Matters", audience "Students".</p>
-			</div>
-			<div class="space-y-2">
-				<p><strong class="text-[#EAF5EE]">Brand profile</strong> — which brand name appears on the output and in the copy.</p>
-				<p><strong class="text-[#EAF5EE]">Visual family</strong> — the look: cinematic, newsroom, explainer, typography and more. It labels the style and sets the layout tone.</p>
-				<p><strong class="text-[#EAF5EE]">Brand presence</strong> — subtle editorial (light branding), balanced brand (clear label), or campaign prominent (strong label and CTA).</p>
-				<p><strong class="text-[#EAF5EE]">Aspect ratio</strong> — 9:16 for Reels/Shorts/TikTok, 1:1 for feed posts, 16:9 for YouTube and slides.</p>
-				<p><strong class="text-[#EAF5EE]">Duration</strong> — length of each recorded video (6, 10, 15 or 20 seconds). Recording takes about this long per variant because it captures in real time.</p>
-				<p><strong class="text-[#EAF5EE]">Variants</strong> — 1 to 3 versions with different hooks, palettes and ratios. Use 2 for an A/B style set.</p>
-				<p><strong class="text-[#EAF5EE]">Hooks</strong> — how many ranked hook lines to keep from the brief and transcripts.</p>
-				<p><strong class="text-[#EAF5EE]">CTA / destination</strong> — the action line on the video and the E-WIN destination in the copy. Example CTA: "Learn more at ewinproject.org".</p>
-				<p><strong class="text-[#EAF5EE]">Auto-approve</strong> — on: passed outputs become approved. Off: outputs wait in review in section 04.</p>
-				<p><strong class="text-[#EAF5EE]">Auto-publish</strong> — on: after a passed run, the primary asset is queued for a connected platform, but only when Administration → Quotas &amp; policies allows external publishing. Otherwise it is skipped with a note.</p>
-			</div>
-		</div>
-	</Toolkit>
 
 	<div class="mt-4 glass-strong rounded-2xl p-4 sm:p-6 space-y-5">
 		<div class="grid lg:grid-cols-2 gap-4">
 			<div>
 				<label for="pref-title" class="text-xs text-[var(--color-muted)] mb-1 block">Campaign title <span class="opacity-70">(optional)</span></label>
-				<input id="pref-title" bind:value={store.preferences.title} onchange={() => persist()} placeholder="e.g. AI Skills for Graduates — Launch" class="w-full px-3 py-2.5 rounded-xl bg-white/5 border border-[var(--color-line)] text-sm placeholder:text-[var(--color-muted)]" />
-			</div>
-			<div class="flex flex-wrap items-end gap-2">
-				<div class="flex-1 min-w-[180px]">
-					<div class="text-xs text-[var(--color-muted)] mb-1">Example titles — click to use</div>
-					<div class="flex flex-wrap gap-1.5">
-						{#each ['AI Skills for Graduates', 'Budgeting for Students', 'Future Watch: AI at Work'] as t}
-							<button type="button" onclick={() => updatePreferences({ title: t })} class="px-2.5 py-1 rounded-lg bg-white/5 border border-[var(--color-line)] text-xs hover:border-[#36D65C]/50">{t}</button>
-						{/each}
-					</div>
-				</div>
+				<input id="pref-title" bind:value={store.preferences.title} onchange={() => persist()} placeholder="Optional campaign name" class="w-full px-3 py-2.5 rounded-xl bg-white/5 border border-[var(--color-line)] text-sm placeholder:text-[var(--color-muted)]" />
 			</div>
 		</div>
 
 		<div>
 			<label for="pref-brief" class="text-xs text-[var(--color-muted)] mb-1 block">Brief — topic, angle, audience and goal</label>
-			<textarea id="pref-brief" rows="3" bind:value={store.preferences.brief} oninput={() => persist()} placeholder="Example: Turn trending AI skills into short explainer videos for young professionals." class="w-full px-3 py-2.5 rounded-xl bg-white/5 border border-[var(--color-line)] text-sm placeholder:text-[var(--color-muted)] resize-y"></textarea>
-			<div class="flex flex-wrap items-center gap-1.5 mt-2">
-				<span class="text-xs text-[var(--color-muted)]">Examples:</span>
-				{#each briefExamples as example, i}
-					<button type="button" onclick={() => useExampleBrief(example)} class="px-2.5 py-1 rounded-lg bg-white/5 border border-[var(--color-line)] text-xs hover:border-[#36D65C]/50 text-left">Example {i + 1}</button>
-				{/each}
-			</div>
+			<textarea id="pref-brief" rows="3" bind:value={store.preferences.brief} oninput={() => persist()} placeholder="Describe the topic, angle, audience and goal" class="w-full px-3 py-2.5 rounded-xl bg-white/5 border border-[var(--color-line)] text-sm placeholder:text-[var(--color-muted)] resize-y"></textarea>
 		</div>
 
 		<div class="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -815,12 +1208,11 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 
 			<div>
 				<label for="pref-cta" class="text-xs text-[var(--color-muted)] mb-1 block">Call to action (on the video and in copy)</label>
-				<input id="pref-cta" bind:value={store.preferences.cta} onchange={() => persist()} list="cta-examples" placeholder="Learn more at ewinproject.org" class="w-full px-3 py-2.5 rounded-xl bg-white/5 border border-[var(--color-line)] text-sm placeholder:text-[var(--color-muted)]" />
-				<datalist id="cta-examples">{#each exampleCtas as c}<option value={c}></option>{/each}</datalist>
+				<input id="pref-cta" bind:value={store.preferences.cta} onchange={() => persist()} placeholder="Your call to action" class="w-full px-3 py-2.5 rounded-xl bg-white/5 border border-[var(--color-line)] text-sm placeholder:text-[var(--color-muted)]" />
 			</div>
 			<div>
 				<label for="pref-destination" class="text-xs text-[var(--color-muted)] mb-1 block">E-WIN destination in the copy</label>
-				<input id="pref-destination" bind:value={store.preferences.destination} onchange={() => persist()} placeholder="e.g. E-WIN Opportunity Radar" class="w-full px-3 py-2.5 rounded-xl bg-white/5 border border-[var(--color-line)] text-sm placeholder:text-[var(--color-muted)]" />
+				<input id="pref-destination" bind:value={store.preferences.destination} onchange={() => persist()} placeholder="Destination for the copy" class="w-full px-3 py-2.5 rounded-xl bg-white/5 border border-[var(--color-line)] text-sm placeholder:text-[var(--color-muted)]" />
 			</div>
 			<div>
 				<label for="pref-hooks" class="text-xs text-[var(--color-muted)] mb-1 block">Hooks to keep</label>
@@ -1032,16 +1424,6 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 	{/if}
 
 	<div class="mt-6">
-		<Toolkit title="Outputs & download guide" summary="What each file is, where it comes from and how approval affects export">
-			<ul class="list-disc pl-4 space-y-1.5">
-				<li><strong class="text-[#EAF5EE]">Poster PNG</strong> — one image per variant at the chosen ratio (720×1280 for 9:16, 800×800 for 1:1, 1280×720 for 16:9).</li>
-				<li><strong class="text-[#EAF5EE]">Video WebM</strong> — recorded live in your browser from the animated canvas. Duration matches section 02. If your browser cannot record video, the run note says so and the poster, captions and copy are still produced.</li>
-				<li><strong class="text-[#EAF5EE]">SRT and VTT captions</strong> — the hook and angle lines timed across the video length. Upload them with the video to platforms that accept caption files.</li>
-				<li><strong class="text-[#EAF5EE]">Copy pack (.md)</strong> — titles, hook scores, research angles, description, hashtags, variants, sources and rights.</li>
-				<li><strong class="text-[#EAF5EE]">Download ZIP</strong> — one package with every file plus <code>manifest.json</code>, source attributions, rights summary, stage list and per-asset metadata.</li>
-				<li><strong class="text-[#EAF5EE]">Approve / Revoke</strong> — approved files are marked "cleared for export" in the manifest. Revoking keeps the file downloadable but marks it for review.</li>
-			</ul>
-		</Toolkit>
 	</div>
 
 	<div class="mt-4 glass rounded-2xl p-4 sm:p-5">
@@ -1075,7 +1457,7 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 			</div>
 			<form class="space-y-2" onsubmit={submitHook}>
 				<label for="hook-candidate" class="text-xs text-[var(--color-muted)] block">Add your own hook candidate</label>
-				<input id="hook-candidate" bind:value={hookCandidate} placeholder="Example: Why most graduates fail the first job interview." class="w-full px-3 py-2 rounded-lg bg-white/5 border border-[var(--color-line)] text-sm placeholder:text-[var(--color-muted)]" />
+				<input id="hook-candidate" bind:value={hookCandidate} placeholder="Write a hook line" class="w-full px-3 py-2 rounded-lg bg-white/5 border border-[var(--color-line)] text-sm placeholder:text-[var(--color-muted)]" />
 				<label for="hook-source" class="text-xs text-[var(--color-muted)] block">Attach to source</label>
 				<select id="hook-source" bind:value={hookSource} class="w-full px-3 py-2 rounded-lg bg-white/5 border border-[var(--color-line)] text-sm">
 					{#each store.sources as s}<option value={s.id}>{s.id} · {s.title.slice(0, 42)} ({s.rights})</option>{/each}

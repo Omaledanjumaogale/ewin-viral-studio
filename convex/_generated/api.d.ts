@@ -12,6 +12,7 @@ import type * as audit from "../audit.js";
 import type * as auth from "../auth.js";
 import type * as brands from "../brands.js";
 import type * as campaigns from "../campaigns.js";
+import type * as content from "../content.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as marketplace from "../marketplace.js";
 import type * as organizations from "../organizations.js";
@@ -28,6 +29,7 @@ declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   brands: typeof brands;
   campaigns: typeof campaigns;
+  content: typeof content;
   "lib/auth": typeof lib_auth;
   marketplace: typeof marketplace;
   organizations: typeof organizations;

@@ -129,6 +129,142 @@ export function formatBytes(bytes: number | undefined) {
 	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+export type ParsedCaption = {
+	transcriptText: string;
+	segments: { start: number; duration: number; text: string }[];
+};
+
+function captionTimeToSeconds(value: string) {
+	const parts = value.replace(',', '.').split(':').map(Number);
+	if (parts.some((n) => !Number.isFinite(n))) return 0;
+	if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+	if (parts.length === 2) return parts[0] * 60 + parts[1];
+	return parts[0] ?? 0;
+}
+
+/** Parse SRT, WebVTT, YouTube JSON3, segment JSON or plain text into transcript segments. */
+export function parseCaptionText(raw: string, fileName = ''): ParsedCaption {
+	const trimmed = raw.trim();
+	const lower = fileName.toLowerCase();
+	if (!trimmed) return { transcriptText: '', segments: [] };
+	if (/\.json$/.test(lower) || trimmed.startsWith('{') || trimmed.startsWith('[')) {
+		try {
+			const parsed = JSON.parse(trimmed) as unknown;
+			const segments: ParsedCaption['segments'] = [];
+			const events = Array.isArray(parsed)
+				? parsed
+				: Array.isArray((parsed as { events?: unknown[] })?.events)
+					? (parsed as { events: unknown[] }).events
+					: Array.isArray((parsed as { segments?: unknown[] })?.segments)
+						? (parsed as { segments: unknown[] }).segments
+						: [];
+			for (const item of events) {
+				if (!item || typeof item !== 'object') continue;
+				const event = item as { tStartMs?: number; dDurationMs?: number; start?: number; duration?: number; text?: string; segs?: { utf8?: string }[] };
+				const text = event.text ?? (event.segs ?? []).map((seg) => seg.utf8 ?? '').join('');
+				const clean = text.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+				if (!clean) continue;
+				const start = (event.tStartMs ?? (typeof event.start === 'number' ? event.start * 1000 : 0)) / 1000;
+				const duration = (event.dDurationMs ?? (typeof event.duration === 'number' ? event.duration * 1000 : 0)) / 1000;
+				segments.push({ start, duration: duration > 0 ? duration : 2, text: clean });
+			}
+			if (segments.length) {
+				return { transcriptText: segments.map((s) => s.text).join(' ').replace(/\s+/g, ' ').trim(), segments };
+			}
+		} catch {
+			// not JSON; fall through to text parsing
+		}
+	}
+	if (/\.(srt|vtt)$/.test(lower) || /-->/.test(trimmed)) {
+		const segments: ParsedCaption['segments'] = [];
+		const lines = raw.replace(/\r/g, '').split('\n');
+		const cue = /^((?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3})\s*-->\s*((?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3})/;
+		let current: { start: number; end: number; lines: string[] } | null = null;
+		const flush = () => {
+			if (!current) return;
+			const text = current.lines.join(' ').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+			if (text) segments.push({ start: current.start, duration: Math.max(0.4, current.end - current.start), text });
+			current = null;
+		};
+		for (const line of lines) {
+			const match = line.trim().match(cue);
+			if (match) {
+				flush();
+				current = { start: captionTimeToSeconds(match[1]), end: captionTimeToSeconds(match[2]), lines: [] };
+			} else if (current) {
+				const t = line.trim();
+				if (!t) flush();
+				else if (!/^\d+$/.test(t) && !/^(NOTE|STYLE|REGION)\b/.test(t)) current.lines.push(t);
+			}
+		}
+		flush();
+		if (segments.length) {
+			return { transcriptText: segments.map((s) => s.text).join(' ').replace(/\s+/g, ' ').trim(), segments };
+		}
+	}
+	const transcriptText = /\.(srt|vtt)$/.test(lower) ? cleanTranscript(raw) : trimmed;
+	return { transcriptText, segments: [] };
+}
+
+/** Decode any browser-supported media file and render 16 kHz mono PCM WAV for Whisper. */
+export async function extractAudioWav(file: Blob, options: { maxSeconds?: number } = {}): Promise<{
+	blob: Blob;
+	durationSec: number;
+	truncated: boolean;
+}> {
+	if (!browser) throw new Error('Audio extraction runs in the browser.');
+	const AudioCtor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+	const OfflineCtor = window.OfflineAudioContext ?? (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext }).webkitOfflineAudioContext;
+	if (!AudioCtor || !OfflineCtor) throw new Error('This browser cannot decode audio. Upload a .wav, .mp3 or a caption file instead.');
+	const maxSeconds = options.maxSeconds ?? 720;
+	const targetRate = 16000;
+	let decoded: AudioBuffer;
+	const decoder = new AudioCtor();
+	try {
+		decoded = await decoder.decodeAudioData(await file.arrayBuffer());
+	} catch {
+		throw new Error('Could not decode audio from this file. Try MP4, WebM, MP3, WAV or M4A, or upload an .srt/.vtt caption file.');
+	} finally {
+		void decoder.close?.().catch(() => undefined);
+	}
+	if (!decoded.length || !Number.isFinite(decoded.duration) || decoded.duration < 0.05) {
+		throw new Error('The uploaded file has no readable audio track.');
+	}
+	const truncated = decoded.duration > maxSeconds;
+	const durationSec = Math.min(decoded.duration, maxSeconds);
+	const length = Math.max(1, Math.ceil(durationSec * targetRate));
+	const offline = new OfflineCtor(1, length, targetRate);
+	const source = offline.createBufferSource();
+	source.buffer = decoded;
+	source.connect(offline.destination);
+	source.start(0);
+	const rendered = await offline.startRendering();
+	const channel = rendered.getChannelData(0);
+	const buffer = new ArrayBuffer(44 + channel.length * 2);
+	const view = new DataView(buffer);
+	const writeString = (offset: number, value: string) => {
+		for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i));
+	};
+	writeString(0, 'RIFF');
+	view.setUint32(4, 36 + channel.length * 2, true);
+	writeString(8, 'WAVE');
+	writeString(12, 'fmt ');
+	view.setUint32(16, 16, true);
+	view.setUint16(20, 1, true);
+	view.setUint16(22, 1, true);
+	view.setUint32(24, targetRate, true);
+	view.setUint32(28, targetRate * 2, true);
+	view.setUint16(32, 2, true);
+	view.setUint16(34, 16, true);
+	writeString(36, 'data');
+	view.setUint32(40, channel.length * 2, true);
+	for (let i = 0; i < channel.length; i++) {
+		const sample = Math.max(-1, Math.min(1, channel[i] ?? 0));
+		view.setInt16(44 + i * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+	}
+	return { blob: new Blob([buffer], { type: 'audio/wav' }), durationSec, truncated };
+}
+
 /** Remove timestamp and cue markup from SRT/VTT files to leave readable sentences. */
 export function cleanTranscript(raw: string) {
 	return raw

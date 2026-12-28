@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import { useQuery, useMutation } from 'convex-svelte';
 	import { anyApi } from 'convex/server';
-	import { naira, statusLabel, type SessionUser, errorMessage } from '#lib/marketplace';
+	import { formatMoney, detectCurrency, statusLabel, type SessionUser, errorMessage } from '#lib/marketplace';
 
 	const api = anyApi;
 	const brandId = $derived(page.params.id);
@@ -13,6 +13,8 @@
 
 	const user = $derived((page.data.user as SessionUser | null) ?? null);
 	const token = $derived(page.data.sessionToken ?? '');
+	const currency = $derived(user?.currency ?? detectCurrency());
+	const fmt = (kobo: number) => formatMoney(kobo, currency);
 	let error = $state('');
 	let working = $state('');
 
@@ -88,7 +90,7 @@
 								<span>{offer.approvalHours}h client approval window</span>
 							</div>
 							<div class="mt-4 flex flex-wrap items-center justify-between gap-3">
-								<span class="text-lg font-semibold text-[#36D65C]">{naira(offer.priceKobo)}</span>
+								<span class="text-lg font-semibold text-[#36D65C]">{fmt(offer.priceKobo)}</span>
 								{#if user && user.email.toLowerCase() === brandData!.brand.ownerEmail?.toLowerCase()}
 									<span class="text-xs text-[var(--color-muted)]">Your offer</span>
 								{:else}

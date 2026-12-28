@@ -2,12 +2,14 @@
 	import { page } from '$app/state';
 	import { useQuery } from 'convex-svelte';
 	import { anyApi } from 'convex/server';
-	import { naira, type SessionUser } from '#lib/marketplace';
+	import { formatMoney, detectCurrency, type SessionUser } from '#lib/marketplace';
 
 	const api = anyApi;
 	const brands = useQuery(api.marketplace.listMarketplaceBrands, {});
 
 	const user = $derived((page.data.user as SessionUser | null) ?? null);
+	const currency = $derived(user?.currency ?? detectCurrency());
+	const fmt = (kobo: number) => formatMoney(kobo, currency);
 	let search = $state('');
 
 	const list = $derived(
@@ -88,7 +90,7 @@
 						<div>By {item.sellerName} · {item.uploadCount} uploaded item{item.uploadCount === 1 ? '' : 's'}</div>
 					</div>
 					{#if fromPrice(item.offers) !== null}
-						<div class="mt-4 text-sm">From <span class="font-semibold text-[#36D65C]">{naira(fromPrice(item.offers) ?? 0)}</span></div>
+						<div class="mt-4 text-sm">From <span class="font-semibold text-[#36D65C]">{fmt(fromPrice(item.offers) ?? 0)}</span></div>
 					{/if}
 					<a
 						href="/marketplace/brand/{item.brand._id}"
@@ -103,7 +105,7 @@
 		<h2 class="font-display font-semibold text-[#EAF5EE] mb-2">How the win-win economy works</h2>
 		<ul class="list-disc pl-5 space-y-1">
 			<li>Clients sign up and use the marketplace for free.</li>
-			<li>Creators and businesses pay ₦10,000 per month to publish brands, uploads and offers.</li>
+			<li>Creators and businesses pay ₦10,000 per month in Nigeria or $10 outside Nigeria to publish brands, uploads and offers.</li>
 			<li>Every paid order is held in escrow until the client approves the generated content.</li>
 			<li>The creator takes 75% of each order. The platform takes 25% to run the service.</li>
 			<li>The admin sells through the same marketplace and keeps 100% of admin-executed orders.</li>

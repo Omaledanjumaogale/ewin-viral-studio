@@ -11,6 +11,16 @@ export function normalizeEmail(email: string) {
 	return email.trim().toLowerCase();
 }
 
+export function normalizeCountry(country: string | undefined) {
+	const value = (country ?? '').trim().slice(0, 60);
+	return value || 'Nigeria';
+}
+
+export function currencyForCountry(country: string | undefined) {
+	const value = normalizeCountry(country).toLowerCase();
+	return value === 'nigeria' || value === 'ng' || value === 'nga' ? 'NGN' : 'USD';
+}
+
 export function normalizeRole(role: string | undefined, email: string): Role {
 	if (normalizeEmail(email) === ADMIN_EMAIL) return 'super_admin';
 	const value = (role ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
@@ -29,6 +39,10 @@ export function publicUser(user: Doc<'users'>) {
 		org: user.org,
 		accountType: user.accountType ?? (normalizeRole(user.role, user.email) === 'client' ? 'client' : 'creator'),
 		status: user.status,
+		country: user.country ?? 'Nigeria',
+		currency: user.currency ?? 'NGN',
+		hubUserId: user.hubUserId,
+		hubLinkedAt: user.hubLinkedAt,
 		createdAt: user.createdAt
 	};
 }

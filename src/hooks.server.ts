@@ -18,7 +18,7 @@ async function getUserFromToken(token: string | undefined): Promise<ServerUser |
 	}
 }
 
-const memberPaths = ['/workspace', '/sell', '/withdraw', '/marketplace/order', '/settings'];
+const memberPaths = ['/workspace', '/sell', '/withdraw', '/marketplace/order', '/settings', '/content', '/passport'];
 const ewinWorkspacePaths = ['/studio', '/sources', '/campaigns', '/hooks', '/assets', '/publishing', '/analytics', '/skills', '/software'];
 
 export const handle: Handle = async ({ event, resolve }) => {

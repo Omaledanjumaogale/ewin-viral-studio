@@ -60,6 +60,7 @@
 		</div>
 		<button type="submit" disabled={loading} class="w-full px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm disabled:opacity-60">{loading ? 'Signing in…' : 'Sign in'}</button>
 		<p class="text-xs text-[var(--color-muted)] text-center">No account? <a href="/signup" class="text-[#36D65C] hover:underline">Create one</a></p>
+		<p class="text-xs text-[var(--color-muted)] text-center">Your account links to your E-WIN Hub ID in <a href="/settings" class="text-[#36D65C] hover:underline">Settings</a>. <a href="https://ewinproject.org/login?returnTo=https://viralstudio.ewinproject.org/login" class="text-[#36D65C] hover:underline">Sign in via E-WIN Hub ↗</a></p>
 		<p class="text-xs text-[var(--color-muted)] text-center"><a href="/" class="hover:text-[#36D65C]">← Back to home</a></p>
 	</form>
 </main>

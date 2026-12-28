@@ -6,7 +6,17 @@ import { ADMIN_EMAIL, requireAdmin, requireUser } from './lib/auth';
 
 export { ADMIN_EMAIL };
 export const SUBSCRIPTION_KOBO = 1_000_000; // ₦10,000 in kobo
+export const SUBSCRIPTION_USD_CENTS = 1_000; // $10 for members outside Nigeria
+export const USD_RATE_NGN = 1_600; // 1 USD = ₦1,600
 export const COMMISSION_RATE = 0.25;
+
+export function minorForCurrency(kobo: number, currency?: string) {
+	return currency === 'USD' ? Math.round((kobo / 100 / USD_RATE_NGN) * 100) : Math.round(kobo);
+}
+
+export function koboForMinor(minor: number, currency?: string) {
+	return currency === 'USD' ? Math.round((minor / 100) * USD_RATE_NGN * 100) : Math.round(minor);
+}
 
 async function actionUser(ctx: ActionCtx, token: string) {
 	const user = await ctx.runQuery(api.auth.me, { token });
@@ -35,7 +45,10 @@ function paystackConfigured() {
 	return Boolean(env('PAYSTACK_SECRET_KEY'));
 }
 
-function money(kobo: number) {
+function money(kobo: number, currency = 'NGN') {
+	if (currency === 'USD') {
+		return '$' + (kobo / 100 / USD_RATE_NGN).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+	}
 	return '₦' + (kobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
@@ -62,7 +75,7 @@ async function requireSeller(ctx: MutationCtx, email: string) {
 	const normalized = email.trim().toLowerCase();
 	const status = await getSubscriptionStatus(ctx, normalized);
 	if (!status.active) {
-		throw new ConvexError('An active ₦10,000 monthly seller subscription is required. Subscribe in your seller workspace first.');
+		throw new ConvexError('An active monthly seller subscription is required. Subscribe in your seller workspace first.');
 	}
 	return normalized;
 }
@@ -76,9 +89,11 @@ function buildMou(input: {
 	amountKobo: number;
 	approvalHours: number;
 	orderId: string;
+	currency?: string;
 }) {
 	const feeKobo = input.sellerEmail === ADMIN_EMAIL ? 0 : Math.round(input.amountKobo * COMMISSION_RATE);
 	const sellerKobo = input.amountKobo - feeKobo;
+	const cur = input.currency ?? 'NGN';
 	return `MEMORANDUM OF UNDERSTANDING
 E-WIN Viral Studio Marketplace
 
@@ -95,9 +110,9 @@ Offer: ${input.offerTitle}
 Details: ${input.offerDescription || 'Promotional content pack generated from the brand details and uploaded material.'}
 
 FEES AND PAYMENT
-Total fee: ${money(input.amountKobo)}.
+Total fee: ${money(input.amountKobo, cur)}.
 The Client pays the full fee into the E-WIN Viral Studio escrow before production starts.
-Platform commission: ${money(feeKobo)} (${Math.round((feeKobo / input.amountKobo) * 100)}%). Seller net payout: ${money(sellerKobo)}.
+Platform commission: ${money(feeKobo, cur)} (${Math.round((feeKobo / input.amountKobo) * 100)}%). Seller net payout: ${money(sellerKobo, cur)}.
 ${feeKobo === 0 ? 'This order is executed by the platform administrator, so the administrator receives 100% of the fee.' : 'The platform receives 25% of the fee and the Seller receives 75%.'}
 
 DELIVERY AND APPROVAL
@@ -262,7 +277,7 @@ export const getOrder = query({
 export const wallet = query({
 	args: { token: v.string() },
 	handler: async (ctx, args) => {
-		const { email, role } = await requireUser(ctx, args.token);
+		const { user, email, role } = await requireUser(ctx, args.token);
 		const ledger = await ctx.db.query('ledger').withIndex('by_user', (q) => q.eq('userEmail', email)).order('desc').collect();
 		const withdrawals = await ctx.db.query('withdrawals').withIndex('by_user', (q) => q.eq('userEmail', email)).order('desc').collect();
 		let balanceKobo = 0;
@@ -275,7 +290,18 @@ export const wallet = query({
 				balanceKobo -= entry.amountKobo;
 			}
 		}
-		return { balanceKobo: Math.max(0, balanceKobo), earnedKobo, ledger, withdrawals, admin: role === 'super_admin' };
+		return {
+			balanceKobo: Math.max(0, balanceKobo),
+			earnedKobo,
+			ledger,
+			withdrawals,
+			admin: role === 'super_admin',
+			currency: user.currency ?? 'NGN',
+			country: user.country ?? 'Nigeria',
+			hubUserId: user.hubUserId ?? null,
+			hubLinked: Boolean(user.hubUserId),
+			accountId: user._id ?? null
+		};
 	}
 });
 
@@ -324,7 +350,7 @@ export const adminData = query({
 /* ------------------------------------------------------------------ */
 
 export const activateSubscriptionInternal = internalMutation({
-	args: { email: v.string(), reference: v.string() },
+	args: { email: v.string(), reference: v.string(), currency: v.optional(v.string()) },
 	handler: async (ctx, args) => {
 		const email = args.email.trim().toLowerCase();
 		const start = new Date();
@@ -332,7 +358,8 @@ export const activateSubscriptionInternal = internalMutation({
 		await ctx.db.insert('subscriptions', {
 			userEmail: email,
 			plan: 'creator_monthly',
-			amountKobo: SUBSCRIPTION_KOBO,
+			amountKobo: args.currency === 'USD' ? SUBSCRIPTION_USD_CENTS : SUBSCRIPTION_KOBO,
+			currency: args.currency === 'USD' ? 'USD' : 'NGN',
 			status: 'active',
 			reference: args.reference,
 			startedAt: start.toISOString(),
@@ -355,10 +382,13 @@ export const adminActivateSubscription = mutation({
 		const email = args.userEmail.trim().toLowerCase();
 		const start = new Date();
 		const end = new Date(start.getTime() + 30 * 24 * 60 * 60 * 1000);
+		const target = await ctx.db.query('users').withIndex('by_email', (q) => q.eq('email', email)).unique();
+		const currency = target?.currency === 'USD' ? 'USD' : 'NGN';
 		await ctx.db.insert('subscriptions', {
 			userEmail: email,
 			plan: 'creator_monthly',
-			amountKobo: SUBSCRIPTION_KOBO,
+			amountKobo: currency === 'USD' ? SUBSCRIPTION_USD_CENTS : SUBSCRIPTION_KOBO,
+			currency,
 			status: 'active',
 			reference: 'ADMIN-' + Date.now(),
 			startedAt: start.toISOString(),
@@ -388,7 +418,7 @@ export const createBrand = mutation({
 		category: v.optional(v.string())
 	},
 	handler: async (ctx, args) => {
-		const { email, role } = await requireUser(ctx, args.token);
+		const { user, email, role } = await requireUser(ctx, args.token);
 		if (role === 'client') throw new ConvexError('Client accounts cannot publish brands. Use a creator or business account.');
 		await requireSeller(ctx, email);
 		if (!args.name.trim()) throw new ConvexError('Brand name is required');
@@ -396,6 +426,8 @@ export const createBrand = mutation({
 			name: args.name.trim(),
 			orgName: args.name.trim(),
 			ownerEmail: email,
+			ownerId: user._id,
+			hubUserId: user.hubUserId ?? user._id,
 			description: args.description.trim(),
 			websiteUrl: args.websiteUrl?.trim() || undefined,
 			youtubeUrl: args.youtubeUrl?.trim() || undefined,
@@ -518,13 +550,14 @@ export const setOfferStatus = mutation({
 export const createOrder = mutation({
 	args: { offerId: v.id('offers'), token: v.string() },
 	handler: async (ctx, args) => {
-		const { email } = await requireUser(ctx, args.token);
+		const { user, email } = await requireUser(ctx, args.token);
 		const offer = await ctx.db.get(args.offerId);
 		if (!offer) throw new ConvexError('Offer not found');
 		if (offer.status !== 'published') throw new ConvexError('This offer is not available');
 		if (offer.ownerEmail === email) throw new ConvexError('You cannot buy your own offer');
 		const brand = await ctx.db.get(offer.brandId);
 		if (!brand) throw new ConvexError('Brand not found');
+		const currency = user.currency === 'USD' ? 'USD' : 'NGN';
 		const amountKobo = offer.priceKobo;
 		const platformFeeKobo = offer.ownerEmail === ADMIN_EMAIL ? 0 : Math.round(amountKobo * COMMISSION_RATE);
 		const sellerAmountKobo = amountKobo - platformFeeKobo;
@@ -540,6 +573,7 @@ export const createOrder = mutation({
 			platformFeeKobo,
 			sellerAmountKobo,
 			approvalHours: offer.approvalHours,
+			currency,
 			status: 'mou_pending',
 			createdAt
 		});
@@ -551,7 +585,8 @@ export const createOrder = mutation({
 			buyerEmail: email,
 			amountKobo,
 			approvalHours: offer.approvalHours,
-			orderId
+			orderId,
+			currency
 		});
 		await ctx.db.insert('mouSignatures', {
 			orderId,
@@ -563,7 +598,7 @@ export const createOrder = mutation({
 		await ctx.db.insert('auditEvents', {
 			ts: createdAt,
 			action: 'marketplace.order_created',
-			detail: `${brand.name} · ${offer.title} · ${money(amountKobo)}`,
+			detail: `${brand.name} · ${offer.title} · ${money(amountKobo, currency)}`,
 			actorEmail: email
 		});
 		return orderId;
@@ -656,6 +691,22 @@ export const saveDeliverableInternal = mutation({
 			action: 'marketplace.content_generated',
 			detail: `Content pack delivered for ${order.brandName}. Approval deadline ${deadline.toISOString()}`,
 			actorEmail: order.sellerEmail
+		});
+		const seller = await ctx.db.query('users').withIndex('by_email', (q) => q.eq('email', order.sellerEmail)).unique();
+		await ctx.db.insert('contents', {
+			ownerEmail: order.sellerEmail,
+			ownerId: seller?._id,
+			hubUserId: seller?.hubUserId ?? seller?._id,
+			workspace: 'Marketplace order',
+			title: args.deliverable.title,
+			kind: 'marketplace-pack',
+			format: 'script + captions + poster',
+			hook: args.deliverable.summary,
+			campaignId: args.orderId,
+			campaignName: order.brandName,
+			source: 'marketplace',
+			text: `${args.deliverable.summary}\n\n${args.deliverable.script}\n\nCaptions:\n${args.deliverable.captions.join('\n')}\n\nHashtags: ${args.deliverable.hashtags.join(' ')}`,
+			createdAt: deliveredAt.toISOString()
 		});
 	}
 });
@@ -754,14 +805,16 @@ export const requestWithdrawal = mutation({
 		accountNumber: v.string(),
 		accountName: v.string()
 	},
-	handler: async (ctx, args) => {
-		const { email } = await requireUser(ctx, args.token);
-		const ledger = await ctx.db.query('ledger').withIndex('by_user', (q) => q.eq('userEmail', email)).collect();
-		let balance = 0;
-		for (const entry of ledger) balance += entry.kind === 'credit' ? entry.amountKobo : -entry.amountKobo;
-		const amount = Math.round(args.amountKobo);
-		if (amount < 100_000) throw new ConvexError('Minimum withdrawal is ₦1,000');
-		if (amount > balance) throw new ConvexError(`Amount exceeds available balance (${money(Math.max(0, balance))})`);
+			handler: async (ctx, args) => {
+			const { user, email } = await requireUser(ctx, args.token);
+			const currency = user.currency === 'USD' ? 'USD' : 'NGN';
+			const ledger = await ctx.db.query('ledger').withIndex('by_user', (q) => q.eq('userEmail', email)).collect();
+			let balance = 0;
+			for (const entry of ledger) balance += entry.kind === 'credit' ? entry.amountKobo : -entry.amountKobo;
+			const amount = Math.round(args.amountKobo);
+			const minimum = currency === 'USD' ? 160_000 : 100_000;
+			if (amount < minimum) throw new ConvexError(currency === 'USD' ? 'Minimum withdrawal is $1.00' : 'Minimum withdrawal is ₦1,000');
+			if (amount > balance) throw new ConvexError(`Amount exceeds available balance (${money(Math.max(0, balance), currency)})`);
 		if (!args.bankName.trim() || !args.accountNumber.trim() || !args.accountName.trim()) {
 			throw new ConvexError('Enter bank name, account number and account name');
 		}
@@ -769,6 +822,7 @@ export const requestWithdrawal = mutation({
 		const id = await ctx.db.insert('withdrawals', {
 			userEmail: email,
 			amountKobo: amount,
+			currency,
 			bankName: args.bankName.trim(),
 			accountNumber: args.accountNumber.trim(),
 			accountName: args.accountName.trim(),
@@ -786,7 +840,7 @@ export const requestWithdrawal = mutation({
 		await ctx.db.insert('auditEvents', {
 			ts: createdAt,
 			action: 'marketplace.withdrawal_requested',
-			detail: `${money(amount)} withdrawal requested by ${email}`,
+			detail: `${money(amount, currency)} withdrawal requested by ${email}`,
 			actorEmail: email
 		});
 		return id;
@@ -950,6 +1004,7 @@ function wrapSvg(text: string, maxChars: number) {
 async function paystackInitialize(input: {
 	email: string;
 	amountKobo: number;
+	currency?: string;
 	reference: string;
 	callbackUrl: string;
 	metadata: Record<string, string>;
@@ -961,6 +1016,7 @@ async function paystackInitialize(input: {
 		body: JSON.stringify({
 			email: input.email,
 			amount: input.amountKobo,
+			currency: input.currency === 'USD' ? 'USD' : 'NGN',
 			reference: input.reference,
 			callback_url: input.callbackUrl,
 			metadata: input.metadata
@@ -999,14 +1055,17 @@ export const initializeOrderPayment = action({
 		}
 		const reference = `EWIN-ORDER-${args.orderId}-${Date.now()}`;
 		const origin = env('APP_URL') ?? 'https://vitalstudio.ewinproject.org';
+		const currency = order.currency === 'USD' ? 'USD' : 'NGN';
+		const chargeMinor = minorForCurrency(order.amountKobo, currency);
 		const init = await paystackInitialize({
 			email: order.buyerEmail,
-			amountKobo: order.amountKobo,
+			amountKobo: chargeMinor,
+			currency,
 			reference,
 			callbackUrl: `${origin}/marketplace/order/${args.orderId}`,
-			metadata: { type: 'order', orderId: args.orderId }
+			metadata: { type: 'order', orderId: args.orderId, currency }
 		});
-		return { configured: true, authorizationUrl: init.authorization_url, reference: init.reference ?? reference, amountKobo: order.amountKobo };
+		return { configured: true, authorizationUrl: init.authorization_url, reference: init.reference ?? reference, amountKobo: chargeMinor, currency };
 	}
 });
 
@@ -1020,7 +1079,8 @@ export const verifyOrderPayment = action({
 		if (order.buyerEmail !== user.email.toLowerCase()) throw new ConvexError('Only the client can verify this payment');
 		if (paystackConfigured()) {
 			const verified = await paystackVerify(args.reference);
-			if ((verified.amount ?? 0) < order.amountKobo) throw new ConvexError('Paid amount is less than the order fee');
+			const expected = minorForCurrency(order.amountKobo, order.currency === 'USD' ? 'USD' : 'NGN');
+			if ((verified.amount ?? 0) < expected) throw new ConvexError('Paid amount is less than the order fee');
 		} else if (!args.reference.startsWith('TEST-')) {
 			throw new ConvexError('Payment verification failed');
 		}
@@ -1029,25 +1089,36 @@ export const verifyOrderPayment = action({
 	}
 });
 
-export const initializeSubscriptionPayment = action({
+	export const initializeSubscriptionPayment = action({
 	args: { token: v.string(), origin: v.optional(v.string()) },
-	handler: async (ctx, args): Promise<{ configured: boolean; authorizationUrl?: string; reference: string; amountKobo: number }> => {
+	handler: async (
+		ctx,
+		args
+	): Promise<{ configured: boolean; authorizationUrl?: string; reference: string; amountKobo: number; currency: string }> => {
 		const user = await actionUser(ctx, args.token);
 		const email = user.email.trim().toLowerCase();
 		if (user.role === 'client') throw new ConvexError('Client accounts join free and do not need a seller subscription.');
+		const currency = user.currency === 'USD' ? 'USD' : 'NGN';
+		const amount = currency === 'USD' ? SUBSCRIPTION_USD_CENTS : SUBSCRIPTION_KOBO;
 		if (!paystackConfigured()) {
-			return { configured: false, reference: `TEST-SUB-${email.replace(/[^a-z0-9]/g, '').slice(0, 20)}-${Date.now()}`, amountKobo: SUBSCRIPTION_KOBO };
+			return {
+				configured: false,
+				reference: `TEST-SUB-${email.replace(/[^a-z0-9]/g, '').slice(0, 20)}-${Date.now()}`,
+				amountKobo: amount,
+				currency
+			};
 		}
 		const reference = `EWIN-SUB-${email.replace(/[^a-z0-9]/g, '').slice(0, 20)}-${Date.now()}`;
 		const origin = env('APP_URL') ?? args.origin ?? 'https://vitalstudio.ewinproject.org';
 		const init = await paystackInitialize({
 			email,
-			amountKobo: SUBSCRIPTION_KOBO,
+			amountKobo: amount,
+			currency,
 			reference,
 			callbackUrl: `${origin}/sell`,
-			metadata: { type: 'subscription', email }
+			metadata: { type: 'subscription', email, currency }
 		});
-		return { configured: true, authorizationUrl: init.authorization_url, reference: init.reference ?? reference, amountKobo: SUBSCRIPTION_KOBO };
+		return { configured: true, authorizationUrl: init.authorization_url, reference: init.reference ?? reference, amountKobo: amount, currency };
 	}
 });
 
@@ -1056,12 +1127,14 @@ export const verifySubscriptionPayment = action({
 	handler: async (ctx, args): Promise<{ ok: boolean; currentPeriodEnd?: string }> => {
 		const user = await actionUser(ctx, args.token);
 		const email = user.email.trim().toLowerCase();
+		const currency = user.currency === 'USD' ? 'USD' : 'NGN';
+		const expected = currency === 'USD' ? SUBSCRIPTION_USD_CENTS : SUBSCRIPTION_KOBO;
 		if (paystackConfigured()) {
 			const verified = await paystackVerify(args.reference);
-			if ((verified.amount ?? 0) < SUBSCRIPTION_KOBO) throw new ConvexError('Paid amount is less than the monthly subscription fee');
+			if ((verified.amount ?? 0) < expected) throw new ConvexError('Paid amount is less than the monthly subscription fee');
 		} else if (!args.reference.startsWith('TEST-')) {
 			throw new ConvexError('Payment verification failed');
 		}
-		return ctx.runMutation(internal.marketplace.activateSubscriptionInternal, { email, reference: args.reference });
+		return ctx.runMutation(internal.marketplace.activateSubscriptionInternal, { email, reference: args.reference, currency });
 	}
 });

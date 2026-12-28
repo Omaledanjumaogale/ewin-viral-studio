@@ -1,0 +1,11 @@
+1
+00:00:00,000 --> 00:00:02,000
+Most creators lose viewers in the first three seconds.
+
+2
+00:00:02,100 --> 00:00:04,500
+Here is the simple hook that keeps people watching.
+
+3
+00:00:04,600 --> 00:00:07,000
+Start with the result, then show the proof.

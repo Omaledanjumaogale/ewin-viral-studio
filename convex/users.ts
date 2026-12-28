@@ -1,6 +1,6 @@
 import { query, mutation, internalQuery, internalMutation } from './_generated/server';
 import { v, ConvexError } from 'convex/values';
-import { normalizeEmail, normalizeRole, publicUser, requireAdmin } from './lib/auth';
+import { currencyForCountry, normalizeCountry, normalizeEmail, normalizeRole, publicUser, requireAdmin, requireUser } from './lib/auth';
 
 export const list = query({
 	args: { token: v.string() },
@@ -44,7 +44,9 @@ export const createInternal = internalMutation({
 		org: v.string(),
 		accountType: v.optional(v.string()),
 		passwordHash: v.optional(v.string()),
-		status: v.optional(v.string())
+		status: v.optional(v.string()),
+		country: v.optional(v.string()),
+		currency: v.optional(v.string())
 	},
 	handler: async (ctx, args) => {
 		const email = normalizeEmail(args.email);
@@ -62,8 +64,39 @@ export const createInternal = internalMutation({
 			accountType: args.accountType,
 			status,
 			passwordHash: args.passwordHash,
+			country: normalizeCountry(args.country),
+			currency: args.currency ?? currencyForCountry(args.country),
 			createdAt: new Date().toISOString().slice(0, 10)
 		});
+	}
+});
+
+export const updateProfile = mutation({
+	args: { token: v.string(), country: v.string(), hubUserId: v.optional(v.string()) },
+	handler: async (ctx, args) => {
+		const { user } = await requireUser(ctx, args.token);
+		const country = normalizeCountry(args.country);
+		const patch: Record<string, unknown> = { country, currency: currencyForCountry(country) };
+		if (args.hubUserId !== undefined) {
+			const hubUserId = args.hubUserId.trim().slice(0, 120);
+			patch.hubUserId = hubUserId || undefined;
+			patch.hubLinkedAt = hubUserId ? new Date().toISOString() : undefined;
+		}
+		await ctx.db.patch(user._id, patch);
+		return { ok: true, country, currency: currencyForCountry(country) };
+	}
+});
+
+export const linkHub = mutation({
+	args: { token: v.string(), hubUserId: v.optional(v.string()), source: v.optional(v.string()) },
+	handler: async (ctx, args) => {
+		const { user } = await requireUser(ctx, args.token);
+		const hubUserId = (args.hubUserId ?? '').trim().slice(0, 120);
+		await ctx.db.patch(user._id, {
+			hubUserId: hubUserId || undefined,
+			hubLinkedAt: hubUserId ? new Date().toISOString() : undefined
+		});
+		return { ok: true, hubUserId: hubUserId || null, linked: Boolean(hubUserId), source: args.source ?? 'manual' };
 	}
 });
 

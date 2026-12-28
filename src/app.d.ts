@@ -10,6 +10,11 @@ declare global {
 			org: string;
 			accountType?: string;
 			status?: string;
+			country?: string;
+			currency?: string;
+			hubUserId?: string;
+			hubLinkedAt?: string;
+			createdAt?: string;
 		}
 		// interface Error {}
 		interface Locals {

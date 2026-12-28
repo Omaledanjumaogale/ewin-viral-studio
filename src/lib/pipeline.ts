@@ -457,7 +457,7 @@ export async function runProduction(): Promise<{ ok: boolean; error?: string }> 
 			const texts: string[] = [];
 			let transcriptCount = 0;
 			for (const s of ctx.cleared) {
-				let text = s.transcriptText?.trim() ?? '';
+				let text = s.transcriptText?.trim() || s.script?.trim() || s.markdown?.trim() || '';
 				if (!text && s.blobId && (s.kind === 'document' || s.kind === 'link' || !s.kind)) {
 					const blob = await getBlob(s.blobId);
 					if (blob) text = (await blob.text()).trim();

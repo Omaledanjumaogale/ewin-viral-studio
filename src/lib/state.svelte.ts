@@ -1,10 +1,6 @@
 import { browser } from '$app/env';
 import {
-	campaigns as seedCampaigns,
-	sources as seedSources,
-	hooks as seedHooks,
 	skills as seedSkills,
-	assets as seedAssets,
 	franchises,
 	audiences,
 	objectives,
@@ -13,6 +9,8 @@ import {
 	durationOptions
 } from './data';
 import type { Campaign, Source, Hook, Skill, Asset, BrandPresence } from './data';
+import type { ContentAssessment, HookCandidate, TranscriptSegment } from './ingest-types';
+import { formatDurationInput as clockDuration } from './analysis';
 import { deleteBlob, clearBlobs } from './media';
 
 export type AuditEntry = { id: string; ts: string; action: string; detail: string };
@@ -147,7 +145,7 @@ export const durations = durationOptions;
 
 export const defaultPreferences: Preferences = {
 	title: '',
-	brief: 'Turn trending AI skills into short explainer videos for young professionals.',
+	brief: '',
 	objective: objectives[0],
 	pipelineKey: 'auto',
 	franchise: franchises[1],
@@ -170,7 +168,7 @@ export const defaultPreferences: Preferences = {
 };
 
 function seedPreferences(): Preferences {
-	return { ...defaultPreferences, selectedSourceIds: seedSources.filter((s) => s.rights === 'cleared').map((s) => s.id) };
+	return { ...defaultPreferences, selectedSourceIds: [] };
 }
 
 function stamp() {
@@ -182,11 +180,11 @@ export function uid(prefix = 'x') {
 }
 
 export const store = $state({
-	campaigns: [...seedCampaigns] as Campaign[],
-	sources: [...seedSources] as Source[],
-	hooks: [...seedHooks] as Hook[],
+	campaigns: [] as Campaign[],
+	sources: [] as Source[],
+	hooks: [] as Hook[],
 	skills: [...seedSkills] as Skill[],
-	assets: [...seedAssets] as Asset[],
+	assets: [] as Asset[],
 	preferences: seedPreferences() as Preferences,
 	run: null as ProductionRun | null,
 	audit: [
@@ -251,6 +249,11 @@ export function hydrate() {
 		if (saved.studio && typeof saved.studio === 'object') {
 			store.studio = { ...store.studio, ...saved.studio, layers: { ...store.studio.layers, ...(saved.studio.layers ?? {}) } };
 		}
+		// Remove legacy sample records so the workspace only holds the user's own work.
+		store.campaigns = store.campaigns.filter((c) => !c.seed);
+		store.sources = store.sources.filter((s) => !s.seed);
+		store.hooks = store.hooks.filter((h) => !h.seed);
+		store.assets = store.assets.filter((a) => !a.seed);
 		if (saved.run && typeof saved.run === 'object') {
 			const run = saved.run as ProductionRun;
 			if (run.status === 'running') {
@@ -367,6 +370,20 @@ export function addSource(input: {
 	peaks?: number[];
 	blobId?: string;
 	posterBlobId?: string;
+	author?: string;
+	description?: string;
+	thumbnail?: string;
+	language?: string;
+	captionType?: string;
+	fetchedAt?: string;
+	markdown?: string;
+	script?: string;
+	srt?: string;
+	vtt?: string;
+	segments?: TranscriptSegment[];
+	assessment?: ContentAssessment;
+	hooks?: HookCandidate[];
+	warnings?: string[];
 }): Source {
 	// The first real source replaces the sample source library, so live data takes over automatically.
 	if (!store.sources.some((s) => !s.seed)) {
@@ -381,7 +398,7 @@ export function addSource(input: {
 		platform: input.platform,
 		rights: input.rights ?? 'pending_review',
 		duration: input.duration || formatInputDuration(input.durationSec),
-		transcript: Boolean(input.transcriptText),
+		transcript: Boolean(input.transcriptText || input.markdown || input.script),
 		kind: input.kind ?? (input.type === 'url' ? 'link' : 'document'),
 		url: input.url,
 		fileName: input.fileName,
@@ -394,6 +411,20 @@ export function addSource(input: {
 		peaks: input.peaks,
 		blobId: input.blobId,
 		posterBlobId: input.posterBlobId,
+		author: input.author,
+		description: input.description,
+		thumbnail: input.thumbnail,
+		language: input.language,
+		captionType: input.captionType,
+		fetchedAt: input.fetchedAt || new Date().toISOString(),
+		markdown: input.markdown,
+		script: input.script,
+		srt: input.srt,
+		vtt: input.vtt,
+		segments: input.segments,
+		assessment: input.assessment,
+		hooks: input.hooks,
+		warnings: input.warnings,
 		createdAt: new Date().toISOString()
 	};
 	store.sources = [s, ...store.sources];
@@ -407,8 +438,7 @@ export function addSource(input: {
 
 function formatInputDuration(seconds: number | undefined) {
 	if (!seconds || !Number.isFinite(seconds)) return '—';
-	const t = Math.round(seconds);
-	return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+	return clockDuration(seconds);
 }
 
 export async function removeSource(id: string) {
@@ -452,9 +482,39 @@ export function updateSourceTranscript(id: string, text: string) {
 	const s = store.sources.find((x) => x.id === id);
 	if (!s) return;
 	s.transcriptText = text.trim();
-	s.transcript = s.transcriptText.length > 0;
+	s.transcript = s.transcriptText.length > 0 || Boolean(s.markdown) || Boolean(s.script);
 	addAudit('source.transcript_updated', `${id} · ${s.transcriptText.length} characters`);
 	persist();
+}
+
+/** Merge edited content, transcript, assessment or hooks into a source. */
+export function updateSourceContent(id: string, patch: Partial<Source>): Source | undefined {
+	const s = store.sources.find((x) => x.id === id);
+	if (!s) return undefined;
+	Object.assign(s, patch);
+	s.transcript = Boolean(s.transcriptText || s.markdown || s.script);
+	s.duration = patch.duration || formatInputDuration(s.durationSec);
+	persist();
+	return s;
+}
+
+/** Add unique hook candidates from a source to the ranked hook lab. */
+export function addSourceHooks(sourceId: string, candidates: HookCandidate[], limit = 6): number {
+	const existing = new Set(store.hooks.map((h) => h.text.trim().toLowerCase()));
+	let added = 0;
+	for (const candidate of candidates) {
+		if (added >= limit) break;
+		const key = candidate.text.trim().toLowerCase();
+		if (!key || existing.has(key)) continue;
+		existing.add(key);
+		addHook(candidate.text, sourceId, candidate.timeRange);
+		added += 1;
+	}
+	if (added) {
+		addAudit('source.hooks_added', `${sourceId} · ${added} candidate(s)`);
+		persist();
+	}
+	return added;
 }
 
 export function dropSeedWorkspace() {
@@ -548,6 +608,19 @@ export function setAssetStatus(id: string, status: Asset['status']) {
 	a.status = status;
 	if (a.campaignId) syncCampaignAssetCount(a.campaignId);
 	addAudit(`asset.${status}`, `${id} · ${a.name}`);
+	persist();
+}
+
+export function removeAsset(id: string) {
+	const a = store.assets.find((x) => x.id === id);
+	if (!a) return;
+	store.assets = store.assets.filter((x) => x.id !== id);
+	store.posts = store.posts.filter((p) => p.assetId !== id);
+	if (a.campaignId) syncCampaignAssetCount(a.campaignId);
+	if (store.run?.output?.assetIds) {
+		store.run.output.assetIds = store.run.output.assetIds.filter((assetId) => assetId !== id);
+	}
+	addAudit('asset.removed', `${id} · ${a.name}`);
 	persist();
 }
 

@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import { useQuery, useMutation, useAction } from 'convex-svelte';
 	import { anyApi } from 'convex/server';
-	import { naira, statusLabel, statusClass, type SessionUser, errorMessage } from '#lib/marketplace';
+	import { formatMoney, detectCurrency, statusLabel, statusClass, type SessionUser, errorMessage } from '#lib/marketplace';
 
 	const api = anyApi;
 	const orderId = $derived(page.params.id);
@@ -41,6 +41,8 @@
 	const deliverable = $derived(orderData.data?.order?.deliverable ?? null);
 	const mou = $derived(orderData.data?.mou ?? null);
 	const brand = $derived(orderData.data?.brand ?? null);
+	const currency = $derived(order?.currency ?? user?.currency ?? detectCurrency());
+	const fmt = (kobo: number) => formatMoney(kobo, currency);
 	const isBuyer = $derived(Boolean(user && order && user.email.toLowerCase() === order.buyerEmail));
 	const isSeller = $derived(Boolean(user && order && user.email.toLowerCase() === order.sellerEmail));
 
@@ -146,9 +148,9 @@
 				<span class="text-xs px-2.5 py-1 rounded-full border {statusClass(order.status)}">{statusLabel(order.status)}</span>
 			</div>
 			<div class="mt-4 grid sm:grid-cols-3 gap-3 text-sm">
-				<div class="p-3 rounded-xl bg-white/5"><div class="text-xs text-[var(--color-muted)]">Order fee</div><div class="font-semibold mt-0.5">{naira(order.amountKobo)}</div></div>
-				<div class="p-3 rounded-xl bg-white/5"><div class="text-xs text-[var(--color-muted)]">Seller payout</div><div class="font-semibold mt-0.5">{naira(order.sellerAmountKobo)}</div></div>
-				<div class="p-3 rounded-xl bg-white/5"><div class="text-xs text-[var(--color-muted)]">Platform commission</div><div class="font-semibold mt-0.5">{naira(order.platformFeeKobo)}</div></div>
+				<div class="p-3 rounded-xl bg-white/5"><div class="text-xs text-[var(--color-muted)]">Order fee</div><div class="font-semibold mt-0.5">{fmt(order.amountKobo)}</div></div>
+				<div class="p-3 rounded-xl bg-white/5"><div class="text-xs text-[var(--color-muted)]">Seller payout</div><div class="font-semibold mt-0.5">{fmt(order.sellerAmountKobo)}</div></div>
+				<div class="p-3 rounded-xl bg-white/5"><div class="text-xs text-[var(--color-muted)]">Platform commission</div><div class="font-semibold mt-0.5">{fmt(order.platformFeeKobo)}</div></div>
 			</div>
 		</header>
 
@@ -208,10 +210,10 @@
 			<section class="mt-6 glass rounded-2xl p-5">
 				<h2 class="font-display font-semibold text-lg">Pay into escrow</h2>
 				<p class="text-sm text-[var(--color-muted)] mt-1">
-					Both parties signed the MOU. Pay {naira(order.amountKobo)} into escrow. The money is released to the seller only after you approve the content.
+					Both parties signed the MOU. Pay {fmt(order.amountKobo)} into escrow. The money is released to the seller only after you approve the content.
 				</p>
 				<button type="button" disabled={busy} onclick={pay} class="mt-4 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm disabled:opacity-60">
-					{busy ? 'Starting payment…' : `Pay ${naira(order.amountKobo)}`}
+					{busy ? 'Starting payment…' : `Pay ${fmt(order.amountKobo)}`}
 				</button>
 				<p class="text-xs text-[var(--color-muted)] mt-2">Secure payment by Paystack. If Paystack is not configured, a clearly labelled test payment is used.</p>
 			</section>
@@ -272,7 +274,7 @@
 								<span class="text-xs text-[var(--color-muted)]">Approval deadline: {new Date(order.approvalDeadline).toLocaleString()} ({order.approvalHours}h window)</span>
 							{/if}
 						</div>
-						<p class="text-sm text-[var(--color-muted)] mb-3">Approve to release {naira(order.sellerAmountKobo)} to the seller. If something is wrong, reject it and the admin will review.</p>
+						<p class="text-sm text-[var(--color-muted)] mb-3">Approve to release {fmt(order.sellerAmountKobo)} to the seller. If something is wrong, reject it and the admin will review.</p>
 						<div class="flex flex-wrap gap-3 items-end">
 							<button type="button" disabled={busy} onclick={approve} class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm disabled:opacity-60">Approve and release funds</button>
 							<div class="flex-1 min-w-[200px]">
@@ -285,7 +287,7 @@
 				{:else if order.status === 'delivered'}
 					<p class="mt-4 text-sm text-[var(--color-muted)]">Waiting for the client ({order.buyerEmail}) to review and approve this content.</p>
 				{:else if order.status === 'released'}
-					<p class="mt-4 text-sm text-[#36D65C]">Client approved on {order.approvedAt ? new Date(order.approvedAt).toLocaleString() : ''}. Funds released: {naira(order.sellerAmountKobo)} to the seller and {naira(order.platformFeeKobo)} commission to the platform.</p>
+					<p class="mt-4 text-sm text-[#36D65C]">Client approved on {order.approvedAt ? new Date(order.approvedAt).toLocaleString() : ''}. Funds released: {fmt(order.sellerAmountKobo)} to the seller and {fmt(order.platformFeeKobo)} commission to the platform.</p>
 				{:else if order.status === 'disputed'}
 					<p class="mt-4 text-sm text-red-300">The client rejected this delivery. The platform admin will release the funds or refund the client.</p>
 				{:else if order.status === 'refunded'}

@@ -4,7 +4,8 @@
 	import { useQuery, useMutation } from 'convex-svelte';
 	import { anyApi } from 'convex/server';
 	import {
-		naira,
+		formatMoney,
+		userCurrency,
 		statusLabel,
 		statusClass,
 		roleLabel,
@@ -18,6 +19,8 @@
 	const user = $derived((page.data.user as SessionUser | null) ?? null);
 	const token = $derived(page.data.sessionToken ?? '');
 	const isAdmin = $derived(user?.role === 'super_admin');
+	const currency = $derived(userCurrency(user));
+	const fmt = (kobo: number) => formatMoney(kobo, currency);
 	const isStaff = $derived(user?.role === 'staff' || user?.role === 'super_admin');
 	const isClient = $derived(user?.role === 'client');
 	const ewin = $derived((page.data as { ewin?: { available: boolean; platforms: { id: string; name: string; tagline: string; domain: string }[] } | null }).ewin ?? null);
@@ -83,7 +86,7 @@
 				{:else if subscriptionsActive}
 					<span class="text-[#36D65C]">Creator account — subscription active. Publish brands and offers in the seller workspace.</span>
 				{:else}
-					<span class="text-yellow-300">Creator account — subscribe (₦10,000/month) in the seller workspace to publish brands and offers.</span>
+					<span class="text-yellow-300">Creator account — subscribe ({currency === 'USD' ? '$10' : '₦10,000'}/month) in the seller workspace to publish brands and offers.</span>
 				{/if}
 			</p>
 		</div>
@@ -107,7 +110,7 @@
 		</div>
 		<div class="glass rounded-2xl p-5">
 			<div class="text-xs text-[var(--color-muted)]">Wallet balance</div>
-			<div class="font-display text-xl font-bold mt-2 text-gradient">{naira(wallet.data?.balanceKobo ?? 0)}</div>
+			<div class="font-display text-xl font-bold mt-2 text-gradient">{fmt(wallet.data?.balanceKobo ?? 0)}</div>
 		</div>
 	</div>
 
@@ -166,7 +169,7 @@
 				<div class="space-y-2">
 					{#each ordersList as o (o._id)}
 						<a href="/marketplace/order/{o._id}" class="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-white/5 hover:bg-white/10">
-							<span class="text-sm break-words">{o.brandName} — {o.offerTitle} · {naira(o.amountKobo)}</span>
+							<span class="text-sm break-words">{o.brandName} — {o.offerTitle} · {fmt(o.amountKobo)}</span>
 							<span class="text-xs px-2 py-0.5 rounded-full border {statusClass(o.status)}">{statusLabel(o.status)}</span>
 						</a>
 					{/each}

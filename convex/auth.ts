@@ -1,7 +1,7 @@
 import { action, internalMutation, mutation, query } from './_generated/server';
 import { v, ConvexError } from 'convex/values';
 import { api, internal } from './_generated/api';
-import { ADMIN_EMAIL, normalizeEmail, normalizeRole, publicUser, userForToken } from './lib/auth';
+import { ADMIN_EMAIL, normalizeCountry, normalizeEmail, normalizeRole, currencyForCountry, publicUser, userForToken } from './lib/auth';
 
 const SALT = '4f88b5e750ac7ec0cf4722a1c5315000';
 const ITERATIONS = 100000;
@@ -72,7 +72,8 @@ export const signup = action({
 		email: v.string(),
 		password: v.string(),
 		org: v.optional(v.string()),
-		accountType: v.optional(v.string())
+		accountType: v.optional(v.string()),
+		country: v.optional(v.string())
 	},
 	handler: async (ctx, args) => {
 		const name = args.name.trim();
@@ -89,6 +90,8 @@ export const signup = action({
 			args.org?.trim() ||
 			(accountType === 'client' ? 'Client' : accountType === 'staff' ? 'E-WIN HQ' : 'E-WIN Creator');
 		const status = accountType === 'staff' ? 'pending' : 'active';
+		const country = normalizeCountry(args.country);
+		const currency = currencyForCountry(country);
 		const passwordHash = await hashPassword(args.password);
 		const userId = await ctx.runMutation(internal.users.createInternal, {
 			name,
@@ -97,7 +100,9 @@ export const signup = action({
 			org,
 			accountType,
 			passwordHash,
-			status
+			status,
+			country,
+			currency
 		});
 		await ctx.runMutation(api.audit.log, { action: 'user.signup', detail: `New ${role} ${email}`, actorEmail: email });
 		const user = await ctx.runQuery(api.users.byIdInternal, { id: userId });

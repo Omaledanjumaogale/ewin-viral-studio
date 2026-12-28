@@ -7,5 +7,5 @@
 	// It stores users, approvals, audit events, publish history and shared media.
 	"kv_namespaces": [{ "binding": "STUDIO_KV" }],
 	// Workers AI runs Whisper for real speech-to-text transcription.
-	"ai": { "binding": "AI" }
+	"ai": { "binding": "AI", "remote": true }
 }

@@ -41,6 +41,8 @@
 		{ href: '/marketplace', label: 'Marketplace', icon: '◈' },
 		{ href: '/sell', label: 'Seller workspace', icon: '✦' },
 		{ href: '/workspace', label: 'My workspace', icon: '◎' },
+		{ href: '/content', label: 'Content library', icon: '▣' },
+		{ href: '/passport', label: 'Skill Passport', icon: '✧' },
 		{ href: '/settings', label: 'Settings', icon: '⚙' },
 		{ href: '/guide', label: 'How to use', icon: '?' },
 		{ href: '/admin', label: 'Administration', icon: '⛨' }
@@ -48,7 +50,7 @@
 	const visibleNav = $derived(appNav.filter((item) => {
 		if (item.href === '/studio') return currentUser?.role === 'super_admin' || currentUser?.role === 'staff';
 		if (item.href === '/admin') return currentUser?.role === 'super_admin';
-		if (item.href === '/sell' || item.href === '/workspace' || item.href === '/settings') return Boolean(currentUser);
+		if (item.href === '/sell' || item.href === '/workspace' || item.href === '/settings' || item.href === '/content' || item.href === '/passport') return Boolean(currentUser);
 		return true;
 	}));
 
@@ -69,6 +71,8 @@
 		'/sell': 'Seller workspace',
 		'/withdraw': 'Wallet & withdrawals',
 		'/workspace': 'My workspace',
+		'/content': 'Content library',
+		'/passport': 'Skill Passport',
 		'/settings': 'Settings',
 		'/admin': 'Administration'
 	};
@@ -203,7 +207,6 @@
 					{/if}
 					<a href={homeLink} class="block px-3 py-2.5 rounded-lg text-sm text-[#36D65C]" onclick={() => (menuOpen = false)}>{homeLabel}</a>
 					<div class="pt-2 flex flex-wrap gap-2">
-						<button type="button" onclick={() => { menuOpen = false; toggleTheme(); }} class="px-4 py-2 rounded-xl glass text-sm text-[#EAF5EE]">{theme.light ? 'Dark theme' : 'Light theme'}</button>
 						{#if !pwa.installed && (pwa.installAvailable || pwa.iosHint)}
 							<button type="button" onclick={() => { menuOpen = false; void promptInstall(); }} class="px-4 py-2 rounded-xl glass text-sm text-[#EAF5EE]">Install app</button>
 						{/if}
@@ -292,7 +295,6 @@
 				{#if notifier.permission !== 'granted' && notifier.permission !== 'unsupported'}
 					<button type="button" onclick={alertsClick} class="mt-2 w-full px-3 py-1.5 rounded-lg glass text-xs text-[#EAF5EE]">Turn on popup alerts</button>
 				{/if}
-				<button type="button" onclick={toggleTheme} class="mt-2 w-full px-3 py-1.5 rounded-lg glass text-xs text-[#EAF5EE]">{theme.light ? 'Dark theme' : 'Light theme'}</button>
 			</div>
 		</aside>
 
@@ -349,7 +351,6 @@
 					{#if notifier.permission !== 'granted' && notifier.permission !== 'unsupported'}
 						<button type="button" onclick={() => { menuOpen = false; void alertsClick(); }} class="w-full px-4 py-2.5 rounded-xl glass text-sm text-[#EAF5EE]">Turn on popup alerts</button>
 					{/if}
-					<button type="button" onclick={() => { toggleTheme(); }} class="w-full px-4 py-2.5 rounded-xl glass text-sm text-[#EAF5EE]">{theme.light ? 'Dark theme' : 'Light theme'}</button>
 					{#if currentUser}
 						<button type="button" onclick={() => { menuOpen = false; clearSession(); window.location.href = '/'; }} class="w-full px-4 py-2.5 rounded-xl glass text-sm text-red-200">Sign out</button>
 					{/if}

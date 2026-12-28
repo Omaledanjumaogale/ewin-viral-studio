@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { useAction } from 'convex-svelte';
 	import { anyApi } from 'convex/server';
-	import { saveSession, errorMessage } from '#lib/marketplace';
+	import { saveSession, errorMessage, NG_COUNTRIES, currencyForCountry } from '#lib/marketplace';
 
 	const api = anyApi;
 
@@ -9,7 +9,9 @@
 	let email = $state('');
 	let password = $state('');
 	let org = $state('');
+	let country = $state('Nigeria');
 	let accountType = $state<'client' | 'creator' | 'staff'>('client');
+	const currency = $derived(currencyForCountry(country));
 	let error = $state('');
 	let loading = $state(false);
 
@@ -25,7 +27,8 @@
 				email,
 				password,
 				org: accountType === 'client' ? 'Client' : accountType === 'staff' ? 'E-WIN HQ' : org || 'E-WIN Creator',
-				accountType
+				accountType,
+				country
 			});
 			if (result?.pending) {
 				error = 'Staff account created. A super admin must approve it before you can sign in.';
@@ -54,7 +57,7 @@
 			<span class="font-display font-semibold">E-WIN Viral Studio</span>
 		</div>
 		<h1 class="font-display text-2xl font-bold">Create your workspace account</h1>
-		<p class="text-sm text-[var(--color-muted)]">Join E-WIN Viral Studio. Clients join free. Creators sell with a ₦10,000 monthly subscription.</p>
+		<p class="text-sm text-[var(--color-muted)]">Join E-WIN Viral Studio. Clients join free. Creators sell with a monthly subscription: ₦10,000 in Nigeria or $10 outside Nigeria.</p>
 		<fieldset class="space-y-2">
 			<legend class="text-xs text-[var(--color-muted)] mb-1">Account type</legend>
 			<label class="flex items-start gap-3 p-3 rounded-xl bg-white/5 border border-[var(--color-line)] cursor-pointer">
@@ -63,7 +66,7 @@
 			</label>
 			<label class="flex items-start gap-3 p-3 rounded-xl bg-white/5 border border-[var(--color-line)] cursor-pointer">
 				<input type="radio" name="accountType" value="creator" bind:group={accountType} class="mt-1 accent-[#36D65C]" />
-				<span><span class="block text-sm font-medium">Creator / business — ₦10,000 per month</span><span class="block text-xs text-[var(--color-muted)]">Publish brands, upload material, set prices and earn 75% of every order.</span></span>
+				<span><span class="block text-sm font-medium">Creator / business — ₦10,000 or $10 per month</span><span class="block text-xs text-[var(--color-muted)]">Publish brands, upload material, set prices and earn 75% of every order. Billing follows your country.</span></span>
 			</label>
 			<label class="flex items-start gap-3 p-3 rounded-xl bg-white/5 border border-[var(--color-line)] cursor-pointer">
 				<input type="radio" name="accountType" value="staff" bind:group={accountType} class="mt-1 accent-[#36D65C]" />
@@ -83,6 +86,13 @@
 			<label for="password" class="text-xs text-[var(--color-muted)] mb-1 block">Password (8+ chars)</label>
 			<input id="password" type="password" bind:value={password} required minlength="8" autocomplete="new-password" class="w-full px-4 py-2.5 rounded-xl bg-white/5 border border-[var(--color-line)] text-sm" />
 		</div>
+		<div>
+			<label for="country" class="text-xs text-[var(--color-muted)] mb-1 block">Country (sets your billing currency)</label>
+			<select id="country" bind:value={country} class="w-full px-4 py-2.5 rounded-xl bg-white/5 border border-[var(--color-line)] text-sm">
+				{#each NG_COUNTRIES as item}<option value={item}>{item}</option>{/each}
+			</select>
+			<p class="text-xs text-[var(--color-muted)] mt-1">Payments use Naira in Nigeria and US Dollars outside Nigeria. Billing currency: <strong class="text-[#36D65C]">{currency === 'USD' ? 'USD ($)' : 'NGN (₦)'}</strong>.</p>
+		</div>
 		{#if accountType === 'creator'}
 			<div>
 				<label for="org" class="text-xs text-[var(--color-muted)] mb-1 block">Brand / business / organization</label>
@@ -91,6 +101,7 @@
 		{/if}
 		<button type="submit" disabled={loading} class="w-full px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm disabled:opacity-60">{loading ? 'Creating…' : 'Create account'}</button>
 		<p class="text-xs text-[var(--color-muted)] text-center">Already have an account? <a href="/login" class="text-[#36D65C] hover:underline">Sign in</a></p>
+		<p class="text-xs text-[var(--color-muted)] text-center">Your account is part of the E-WIN ecosystem. Link it to your <a href="https://ewinproject.org/register" target="_blank" rel="noreferrer" class="text-[#36D65C] hover:underline">E-WIN Hub account ↗</a> after signup.</p>
 		<p class="text-xs text-[var(--color-muted)] text-center"><a href="/" class="hover:text-[#36D65C]">← Back to home</a></p>
 	</form>
 </main>

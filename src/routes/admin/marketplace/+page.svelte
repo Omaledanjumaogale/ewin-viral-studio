@@ -1,11 +1,13 @@
 <script lang="ts">
 	import { useQuery, useMutation, useAction } from 'convex-svelte';
 	import { anyApi } from 'convex/server';
-	import { naira, statusLabel, statusClass, errorMessage } from '#lib/marketplace';
+	import { formatMoney, statusLabel, statusClass, errorMessage } from '#lib/marketplace';
 
 	const api = anyApi;
 	let { data: pageData } = $props();
 	const token = $derived(pageData.token ?? '');
+	const currency = $derived(pageData.user?.currency ?? 'NGN');
+	const fmt = (kobo: number) => formatMoney(kobo, currency);
 	const marketData = useQuery(api.marketplace.adminData, () => (token ? { token } : 'skip'));
 	const myBrands = useQuery(api.marketplace.myBrands, () => (token ? { token } : 'skip'));
 
@@ -117,10 +119,10 @@
 	{#if notice}<div role="status" class="mt-4 px-4 py-3 rounded-xl bg-[#0B8F45]/20 border border-[#36D65C]/30 text-sm text-[#36D65C]">{notice}</div>{/if}
 
 	<div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-6">
-		<div class="glass rounded-2xl p-5"><div class="text-xs text-[var(--color-muted)]">Released order value</div><div class="font-display text-2xl font-bold mt-2 text-gradient">{naira(stats?.grossKobo ?? 0)}</div></div>
-		<div class="glass rounded-2xl p-5"><div class="text-xs text-[var(--color-muted)]">Platform commission earned</div><div class="font-display text-2xl font-bold mt-2 text-gradient">{naira(stats?.commissionKobo ?? 0)}</div></div>
-		<div class="glass rounded-2xl p-5"><div class="text-xs text-[var(--color-muted)]">Active subscriptions</div><div class="font-display text-2xl font-bold mt-2 text-gradient">{stats?.activeSubscriptions ?? 0}</div><div class="text-xs text-[var(--color-muted)] mt-1">{naira(stats?.subscriptionRevenueKobo ?? 0)} monthly</div></div>
-		<div class="glass rounded-2xl p-5"><div class="text-xs text-[var(--color-muted)]">Pending withdrawals</div><div class="font-display text-2xl font-bold mt-2 text-gradient">{naira(stats?.pendingWithdrawalsKobo ?? 0)}</div></div>
+		<div class="glass rounded-2xl p-5"><div class="text-xs text-[var(--color-muted)]">Released order value</div><div class="font-display text-2xl font-bold mt-2 text-gradient">{fmt(stats?.grossKobo ?? 0)}</div></div>
+		<div class="glass rounded-2xl p-5"><div class="text-xs text-[var(--color-muted)]">Platform commission earned</div><div class="font-display text-2xl font-bold mt-2 text-gradient">{fmt(stats?.commissionKobo ?? 0)}</div></div>
+		<div class="glass rounded-2xl p-5"><div class="text-xs text-[var(--color-muted)]">Active subscriptions</div><div class="font-display text-2xl font-bold mt-2 text-gradient">{stats?.activeSubscriptions ?? 0}</div><div class="text-xs text-[var(--color-muted)] mt-1">{fmt(stats?.subscriptionRevenueKobo ?? 0)} monthly</div></div>
+		<div class="glass rounded-2xl p-5"><div class="text-xs text-[var(--color-muted)]">Pending withdrawals</div><div class="font-display text-2xl font-bold mt-2 text-gradient">{fmt(stats?.pendingWithdrawalsKobo ?? 0)}</div></div>
 	</div>
 
 	<!-- Orders -->
@@ -136,7 +138,7 @@
 							<div class="min-w-0">
 								<div class="font-medium break-words">{o.brandName} — {o.offerTitle}</div>
 								<div class="text-xs text-[var(--color-muted)] break-words">Buyer: {o.buyerEmail} · Seller: {o.sellerEmail}</div>
-								<div class="text-xs text-[var(--color-muted)]">{naira(o.amountKobo)} · seller {naira(o.sellerAmountKobo)} · commission {naira(o.platformFeeKobo)} · {o.approvalHours}h window</div>
+								<div class="text-xs text-[var(--color-muted)]">{fmt(o.amountKobo)} · seller {fmt(o.sellerAmountKobo)} · commission {fmt(o.platformFeeKobo)} · {o.approvalHours}h window</div>
 							</div>
 							<span class="text-xs px-2.5 py-1 rounded-full border {statusClass(o.status)}">{statusLabel(o.status)}</span>
 						</div>
@@ -165,7 +167,7 @@
 				{#each withdrawals as w (w._id)}
 					<div class="glass rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
 						<div>
-							<div class="font-medium text-sm">{naira(w.amountKobo)} · {w.userEmail}</div>
+							<div class="font-medium text-sm">{fmt(w.amountKobo)} · {w.userEmail}</div>
 							<div class="text-xs text-[var(--color-muted)]">{w.bankName} · {w.accountName} · {w.accountNumber} · {new Date(w.createdAt).toLocaleString()}</div>
 						</div>
 						<div class="flex items-center gap-2">
@@ -185,7 +187,7 @@
 	<section class="mt-8 grid lg:grid-cols-2 gap-6">
 		<form class="glass rounded-2xl p-5 space-y-3" onsubmit={activateSub}>
 			<h2 class="font-display font-semibold">Activate a seller subscription</h2>
-			<p class="text-xs text-[var(--color-muted)]">Use this when a seller pays ₦10,000 manually or by bank transfer. Activates 30 days.</p>
+			<p class="text-xs text-[var(--color-muted)]">Use this when a seller pays ₦10,000 or $10 manually or by bank transfer. Activates 30 days.</p>
 			<div>
 				<label for="sub-email" class="text-xs text-[var(--color-muted)] mb-1 block">Seller email</label>
 				<input id="sub-email" type="email" bind:value={subEmail} required class="w-full px-3 py-2 rounded-lg bg-white/5 border border-[var(--color-line)] text-sm" />
@@ -200,7 +202,7 @@
 				<ul class="space-y-2 text-sm max-h-64 overflow-y-auto scrollbar-thin">
 					{#each subscriptions as s (s._id)}
 						<li class="flex flex-wrap justify-between gap-2 px-3 py-2 rounded-lg bg-white/5">
-							<span class="break-all">{s.userEmail} · {naira(s.amountKobo)}</span>
+							<span class="break-all">{s.userEmail} · {fmt(s.amountKobo)}</span>
 							<span class="text-xs {new Date(s.currentPeriodEnd).getTime() > Date.now() && s.status === 'active' ? 'text-[#36D65C]' : 'text-[var(--color-muted)]'}">ends {new Date(s.currentPeriodEnd).toLocaleDateString()}</span>
 						</li>
 					{/each}

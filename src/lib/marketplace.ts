@@ -8,14 +8,58 @@ export type SessionUser = {
 	org: string;
 	accountType?: string;
 	status?: string;
+	country?: string;
+	currency?: 'NGN' | 'USD' | string;
+	hubUserId?: string;
 	createdAt?: string;
 };
 
 export const ADMIN_EMAIL = 'omaledanjumaogale@gmail.com';
 export const SESSION_COOKIE = 'ewin_session';
+export const USD_RATE_NGN = 1600;
+export const NG_COUNTRIES = ['Nigeria', 'Ghana', 'Kenya', 'South Africa', 'United Kingdom', 'United States', 'Canada', 'Other'];
+
+export function currencyForCountry(country: string | undefined) {
+	const value = (country ?? '').trim().toLowerCase();
+	return value === 'nigeria' || value === 'ng' || value === 'nga' || value === '' ? 'NGN' : 'USD';
+}
+
+export function detectCurrency(): 'NGN' | 'USD' {
+	try {
+		if (typeof Intl !== 'undefined') {
+			const zone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? '';
+			const lang = typeof navigator !== 'undefined' ? navigator.language ?? '' : '';
+			if (zone === 'Africa/Lagos' || /-NG$/i.test(lang)) return 'NGN';
+		}
+	} catch {
+		// fall through to the default
+	}
+	return 'USD';
+}
 
 export function naira(kobo: number) {
 	return '₦' + (kobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+export function formatMoney(kobo: number, currency: string | undefined) {
+	if (currency === 'USD') {
+		return '$' + (kobo / 100 / USD_RATE_NGN).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+	}
+	return naira(kobo);
+}
+
+export function userCurrency(user: SessionUser | null | undefined): 'NGN' | 'USD' {
+	if (user?.currency === 'USD') return 'USD';
+	if (user?.currency === 'NGN') return 'NGN';
+	return detectCurrency();
+}
+
+export function toKobo(amount: number, currency: string | undefined) {
+	return Math.round(currency === 'USD' ? amount * USD_RATE_NGN * 100 : amount * 100);
+}
+
+export function currencySymbol(currency: string | undefined) {
+	return currency === 'USD' ? '$' : '₦';
 }
 
 export function statusLabel(status: string) {

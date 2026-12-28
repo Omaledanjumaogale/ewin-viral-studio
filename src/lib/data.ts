@@ -1,3 +1,5 @@
+import type { ContentAssessment, HookCandidate, TranscriptSegment } from './ingest-types';
+
 export type Campaign = {
 	id: string;
 	name: string;
@@ -38,6 +40,21 @@ export type Source = {
 	blobId?: string;
 	posterBlobId?: string;
 	createdAt?: string;
+	// Ingest, transcript and analysis fields shared by fetched links and uploaded media.
+	author?: string;
+	description?: string;
+	thumbnail?: string;
+	language?: string;
+	captionType?: string;
+	fetchedAt?: string;
+	markdown?: string;
+	script?: string;
+	srt?: string;
+	vtt?: string;
+	segments?: TranscriptSegment[];
+	assessment?: ContentAssessment;
+	hooks?: HookCandidate[];
+	warnings?: string[];
 };
 
 export type Hook = {

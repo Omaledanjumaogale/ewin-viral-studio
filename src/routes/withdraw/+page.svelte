@@ -2,15 +2,19 @@
 	import { useQuery, useMutation } from 'convex-svelte';
 	import { anyApi } from 'convex/server';
 	import { page } from '$app/state';
-	import { naira, statusLabel, statusClass, type SessionUser, errorMessage } from '#lib/marketplace';
+	import { formatMoney, toKobo, userCurrency, currencySymbol, statusLabel, statusClass, type SessionUser, errorMessage } from '#lib/marketplace';
 
 	const api = anyApi;
 	const user = $derived(page.data.user as SessionUser | null);
 	const token = $derived(page.data.sessionToken ?? '');
+	const currency = $derived(userCurrency(user));
+	const fmt = (kobo: number) => formatMoney(kobo, currency);
+	const symbol = $derived(currencySymbol(currency));
+	const minAmount = $derived(currency === 'USD' ? 1 : 1000);
 	const wallet = useQuery(api.marketplace.wallet, () => (token ? { token } : 'skip'));
 	const requestWithdrawal = useMutation(api.marketplace.requestWithdrawal);
 
-	let form = $state({ amountNaira: 1000, bankName: '', accountNumber: '', accountName: '' });
+	let form = $state({ amount: 1000, bankName: '', accountNumber: '', accountName: '' });
 	let error = $state('');
 	let notice = $state('');
 	let busy = $state(false);
@@ -24,13 +28,13 @@
 		try {
 			await requestWithdrawal({
 				token,
-				amountKobo: Math.round(Number(form.amountNaira) * 100),
+				amountKobo: toKobo(Number(form.amount), currency),
 				bankName: form.bankName,
 				accountNumber: form.accountNumber,
 				accountName: form.accountName
 			});
 			notice = 'Withdrawal requested. The admin will process it to your bank account.';
-			form = { amountNaira: 1000, bankName: '', accountNumber: '', accountName: '' };
+			form = { amount: minAmount, bankName: '', accountNumber: '', accountName: '' };
 		} catch (err) {
 			error = errorMessage(err, 'Withdrawal request failed.');
 		} finally {
@@ -51,17 +55,28 @@
 			<a href="/login" class="inline-flex mt-4 px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm">Sign in</a>
 		</div>
 	{:else}
-		<h1 class="font-display text-2xl font-bold mt-4 mb-4">Wallet &amp; withdrawals</h1>
+		<h1 class="font-display text-2xl font-bold mt-4 mb-2">Wallet &amp; withdrawals</h1>
+		<p class="text-sm text-[var(--color-muted)] mb-4">Your ledger records Viral Studio marketplace earnings in {currency === 'USD' ? 'US Dollars' : 'Naira'}. Withdrawals are processed by the admin to your bank account.</p>
+		<div class="glass rounded-2xl p-4 mb-6 flex flex-wrap items-center justify-between gap-3 text-sm">
+			<div>
+				<div class="font-medium">Central E-WIN Hub wallet</div>
+				<div class="text-xs text-[var(--color-muted)] mt-0.5">{wallet.data?.hubLinked ? `Linked to hub user ID ${wallet.data?.hubUserId}` : 'Link your E-WIN Hub user ID in Settings to connect your central wallet identity.'}</div>
+			</div>
+			<div class="flex flex-wrap gap-2">
+				<a href="https://ewinproject.org/wallet" target="_blank" rel="noreferrer" class="px-3 py-2 rounded-lg bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-xs">Open central wallet ↗</a>
+				<a href="/settings" class="px-3 py-2 rounded-lg glass text-xs hover:bg-white/10">{wallet.data?.hubLinked ? 'Hub settings' : 'Link hub ID'}</a>
+			</div>
+		</div>
 
 		<div class="grid sm:grid-cols-2 gap-4 mb-6">
 			<div class="glass rounded-2xl p-5">
 				<div class="text-xs text-[var(--color-muted)]">Available to withdraw</div>
-				<div class="font-display text-3xl font-bold mt-2 text-gradient">{naira(wallet.data?.balanceKobo ?? 0)}</div>
+				<div class="font-display text-3xl font-bold mt-2 text-gradient">{fmt(wallet.data?.balanceKobo ?? 0)}</div>
 				<div class="text-xs text-[var(--color-muted)] mt-1">From approved orders only. Funds release after the client approves delivery.</div>
 			</div>
 			<div class="glass rounded-2xl p-5">
 				<div class="text-xs text-[var(--color-muted)]">Total sales earned</div>
-				<div class="font-display text-3xl font-bold mt-2 text-gradient">{naira(wallet.data?.earnedKobo ?? 0)}</div>
+				<div class="font-display text-3xl font-bold mt-2 text-gradient">{fmt(wallet.data?.earnedKobo ?? 0)}</div>
 			</div>
 		</div>
 
@@ -72,8 +87,8 @@
 			<h2 class="font-display font-semibold">Request a withdrawal</h2>
 			<div class="grid sm:grid-cols-2 gap-3">
 				<div>
-					<label for="wd-amount" class="text-xs text-[var(--color-muted)] mb-1 block">Amount in Naira (min ₦1,000)</label>
-					<input id="wd-amount" type="number" min="1000" step="100" bind:value={form.amountNaira} required class="w-full px-3 py-2 rounded-lg bg-white/5 border border-[var(--color-line)] text-sm" />
+					<label for="wd-amount" class="text-xs text-[var(--color-muted)] mb-1 block">Amount in {currency === 'USD' ? 'US Dollars' : 'Naira'} (min {symbol}{minAmount.toLocaleString()})</label>
+					<input id="wd-amount" type="number" min={minAmount} step={currency === 'USD' ? 1 : 100} bind:value={form.amount} required class="w-full px-3 py-2 rounded-lg bg-white/5 border border-[var(--color-line)] text-sm" />
 				</div>
 				<div>
 					<label for="wd-bank" class="text-xs text-[var(--color-muted)] mb-1 block">Bank name</label>
@@ -102,7 +117,7 @@
 					{#each wallet.data?.withdrawals ?? [] as w (w._id)}
 						<div class="glass rounded-xl p-4 flex flex-wrap items-center justify-between gap-2">
 							<div>
-								<div class="font-medium text-sm">{naira(w.amountKobo)} · {w.bankName}</div>
+								<div class="font-medium text-sm">{fmt(w.amountKobo)} · {w.bankName}</div>
 								<div class="text-xs text-[var(--color-muted)]">{w.accountName} · {w.accountNumber} · {new Date(w.createdAt).toLocaleString()}</div>
 							</div>
 							<span class="text-xs px-2.5 py-1 rounded-full border {statusClass(w.status)}">{statusLabel(w.status)}</span>
@@ -134,7 +149,7 @@
 										<td class="p-3 text-xs text-[var(--color-muted)] whitespace-nowrap">{new Date(entry.createdAt).toLocaleDateString()}</td>
 										<td class="p-3">{entry.description}</td>
 										<td class="p-3 text-xs capitalize">{entry.category}</td>
-										<td class="p-3 text-right whitespace-nowrap {entry.kind === 'credit' ? 'text-[#36D65C]' : 'text-red-300'}">{entry.kind === 'credit' ? '+' : '−'}{naira(entry.amountKobo)}</td>
+										<td class="p-3 text-right whitespace-nowrap {entry.kind === 'credit' ? 'text-[#36D65C]' : 'text-red-300'}">{entry.kind === 'credit' ? '+' : '−'}{fmt(entry.amountKobo)}</td>
 									</tr>
 								{/each}
 							</tbody>

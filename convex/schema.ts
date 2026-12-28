@@ -59,6 +59,8 @@ export default defineSchema({
 		orgName: v.optional(v.string()),
 		createdAt: v.string(),
 		ownerEmail: v.optional(v.string()),
+		ownerId: v.optional(v.string()),
+		hubUserId: v.optional(v.string()),
 		description: v.optional(v.string()),
 		websiteUrl: v.optional(v.string()),
 		youtubeUrl: v.optional(v.string()),
@@ -73,6 +75,10 @@ export default defineSchema({
 		status: v.string(),
 		accountType: v.optional(v.string()),
 		passwordHash: v.optional(v.string()),
+		country: v.optional(v.string()),
+		currency: v.optional(v.string()),
+		hubUserId: v.optional(v.string()),
+		hubLinkedAt: v.optional(v.string()),
 		createdAt: v.string()
 	}).index('by_email', ['email']),
 	sessions: defineTable({
@@ -87,6 +93,7 @@ export default defineSchema({
 		userEmail: v.string(),
 		plan: v.string(),
 		amountKobo: v.number(),
+		currency: v.optional(v.string()),
 		status: v.string(),
 		reference: v.string(),
 		startedAt: v.string(),
@@ -125,6 +132,7 @@ export default defineSchema({
 		platformFeeKobo: v.number(),
 		sellerAmountKobo: v.number(),
 		approvalHours: v.number(),
+		currency: v.optional(v.string()),
 		status: v.string(),
 		paymentRef: v.optional(v.string()),
 		paidAt: v.optional(v.string()),
@@ -168,11 +176,29 @@ export default defineSchema({
 	withdrawals: defineTable({
 		userEmail: v.string(),
 		amountKobo: v.number(),
+		currency: v.optional(v.string()),
 		bankName: v.string(),
 		accountNumber: v.string(),
 		accountName: v.string(),
 		status: v.string(),
 		createdAt: v.string(),
 		processedAt: v.optional(v.string())
-	}).index('by_user', ['userEmail'])
+	}).index('by_user', ['userEmail']),
+	contents: defineTable({
+		ownerEmail: v.string(),
+		ownerId: v.optional(v.string()),
+		hubUserId: v.optional(v.string()),
+		workspace: v.optional(v.string()),
+		title: v.string(),
+		kind: v.string(),
+		format: v.optional(v.string()),
+		hook: v.optional(v.string()),
+		campaignId: v.optional(v.string()),
+		campaignName: v.optional(v.string()),
+		source: v.string(),
+		text: v.optional(v.string()),
+		createdAt: v.string()
+	})
+		.index('by_owner', ['ownerEmail'])
+		.index('by_owner_id', ['ownerId'])
 });
