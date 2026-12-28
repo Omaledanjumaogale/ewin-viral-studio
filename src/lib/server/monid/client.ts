@@ -1,5 +1,5 @@
 import { MONID_API_KEY } from '$app/env/private';
-import { MONID_BASE_URL, MONID_MCP_URL, platformForPath } from './constants';
+import { MONID_BASE_URL, MONID_MCP_URL, MONID_FREE_PROVIDER, platformForPath } from './constants';
 import { assertFreeEndpoint, evaluateEndpoint } from './policy';
 import { cacheGet, cacheSet, cacheKey } from './cache';
 import { checkQuota, consumeQuota, getQuotaSnapshot } from './quota';
@@ -113,7 +113,7 @@ export class MonidClient {
 			const res = await fetch(`${this.baseUrl}/v1/inspect`, {
 				method: 'POST',
 				headers: this.authHeaders(apiKey),
-				body: JSON.stringify({ endpoint: endpointOrTool }),
+				body: JSON.stringify({ provider: MONID_FREE_PROVIDER, endpoint: endpointOrTool }),
 				signal: AbortSignal.timeout(20000)
 			});
 			status = res.status;
@@ -168,7 +168,7 @@ export class MonidClient {
 			const res = await fetch(`${this.baseUrl}/v1/run`, {
 				method: 'POST',
 				headers: this.authHeaders(apiKey),
-				body: JSON.stringify({ endpoint: path, input }),
+				body: JSON.stringify({ provider: MONID_FREE_PROVIDER, endpoint: path, input: { body: input } }),
 				signal: AbortSignal.timeout(30000)
 			});
 			const text = await res.text();
@@ -201,19 +201,44 @@ function quotaBlocked(q: { reason?: string; retryAfterSeconds?: number }): Monid
 	return { ok: false, status: 429, data: null, durationMs: 0, error: `QUOTA_EXHAUSTED: ${q.reason ?? 'quota'}; retry after ${q.retryAfterSeconds ?? 0}s` };
 }
 
+function numberFromUnknown(value: unknown): number | null {
+	if (typeof value === 'number' && Number.isFinite(value)) return value;
+	if (typeof value === 'string') {
+		const n = Number(value);
+		if (Number.isFinite(n)) return n;
+	}
+	return null;
+}
+
 function extractPrice(data: unknown): number | null {
-	// Try common fields.
 	const d = data as Record<string, unknown> | null;
 	if (!d || typeof d !== 'object') return null;
-	const candidates = ['price', 'cost', 'amount', 'price_usd', 'priceUsd'];
-	for (const c of candidates) {
-		const v = d[c];
-		if (typeof v === 'number' && Number.isFinite(v)) return v;
-		if (typeof v === 'string') {
-			const n = Number(v);
-			if (Number.isFinite(n)) return n;
+
+	// Monid inspect returns { price: { type, amount: { value, currency } } }.
+	const price = d.price;
+	if (typeof price === 'number' && Number.isFinite(price)) return price;
+	if (price && typeof price === 'object') {
+		const p = price as Record<string, unknown>;
+		for (const key of ['value', 'amount', 'cost', 'usd']) {
+			const direct = numberFromUnknown(p[key]);
+			if (direct !== null) return direct;
+		}
+		const amount = p.amount;
+		if (amount && typeof amount === 'object') {
+			const a = amount as Record<string, unknown>;
+			for (const key of ['value', 'amount', 'cost', 'usd']) {
+				const nested = numberFromUnknown(a[key]);
+				if (nested !== null) return nested;
+			}
 		}
 	}
+
+	// Common flat fields.
+	for (const key of ['cost', 'amount', 'price_usd', 'priceUsd']) {
+		const v = numberFromUnknown(d[key]);
+		if (v !== null) return v;
+	}
+
 	// nested
 	if (d.pricing && typeof d.pricing === 'object') {
 		return extractPrice(d.pricing);

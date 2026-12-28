@@ -14,6 +14,15 @@ function arr(v: unknown): unknown[] {
 	return Array.isArray(v) ? v : [];
 }
 
+function authorFromRaw(raw: Record<string, unknown>): string | null {
+	const author = raw.author ?? raw.channel ?? raw.creator ?? raw.subreddit ?? raw.username;
+	if (author && typeof author === 'object') {
+		const a = author as Record<string, unknown>;
+		return str(a.handle ?? a.displayName ?? a.name ?? a.username ?? a.id);
+	}
+	return str(author);
+}
+
 function platformFromUrl(url: string | null): MonidPlatform | null {
 	if (!url) return null;
 	const u = url.toLowerCase();
@@ -32,8 +41,8 @@ export function normalizeSource(raw: Record<string, unknown>, platform: MonidPla
 		url,
 		sourceType: str(raw.type ?? raw.content_type ?? 'post') ?? 'post',
 		title: str(raw.title ?? raw.text ?? raw.description ?? raw.caption),
-		author: str(raw.author ?? raw.channel ?? raw.creator ?? raw.subreddit ?? raw.username),
-		publishedAt: str(raw.published_at ?? raw.created_at ?? raw.posted_at ?? raw.timestamp),
+		author: authorFromRaw(raw),
+		publishedAt: str(raw.published_at ?? raw.created_at ?? raw.posted_at ?? raw.postedAt ?? raw.timestamp),
 		firstSeenAt: now,
 		lastSeenAt: now
 	};
@@ -51,7 +60,7 @@ export function normalizeMetricSnapshot(
 		platformItemId: str(raw.id ?? raw.video_id ?? raw.post_id ?? raw.item_id),
 		sourceUrl: url,
 		observedAt: new Date().toISOString(),
-		publishedAt: str(raw.published_at ?? raw.created_at ?? raw.posted_at ?? raw.timestamp),
+		publishedAt: str(raw.published_at ?? raw.created_at ?? raw.posted_at ?? raw.postedAt ?? raw.timestamp),
 		views: num(raw.views ?? raw.view_count ?? raw.play_count),
 		likes: num(raw.likes ?? raw.like_count ?? raw.digg_count ?? raw.upvotes),
 		comments: num(raw.comments ?? raw.comment_count ?? raw.reply_count),
@@ -66,7 +75,12 @@ export function extractItems(data: unknown): Record<string, unknown>[] {
 	if (Array.isArray(data)) return data.filter((x) => x && typeof x === 'object') as Record<string, unknown>[];
 	if (data && typeof data === 'object') {
 		const d = data as Record<string, unknown>;
-		for (const key of ['items', 'results', 'data', 'videos', 'posts', 'comments', 'transcript', 'segments']) {
+		// Monid wraps endpoint output under `output`.
+		if (d.output && typeof d.output === 'object') {
+			const nested = extractItems(d.output);
+			if (nested.length > 0) return nested;
+		}
+		for (const key of ['items', 'results', 'data', 'output', 'videos', 'posts', 'comments', 'transcript', 'segments']) {
 			const v = d[key];
 			if (Array.isArray(v)) return v.filter((x) => x && typeof x === 'object') as Record<string, unknown>[];
 		}

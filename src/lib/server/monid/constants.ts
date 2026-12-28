@@ -1,5 +1,6 @@
 // Monid connection constants. Only the free SFT endpoint paths listed here may be invoked.
 export const MONID_BASE_URL = 'https://api.monid.ai';
+export const MONID_FREE_PROVIDER = 'sft';
 export const MONID_MCP_URL = 'https://mcp.monid.ai/v1';
 export const MONID_DASHBOARD_URL = 'https://app.monid.ai';
 
