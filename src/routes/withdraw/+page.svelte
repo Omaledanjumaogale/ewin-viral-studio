@@ -119,7 +119,7 @@
 			{:else}
 				<div class="glass rounded-2xl overflow-hidden">
 					<div class="overflow-x-auto">
-						<table class="w-full text-sm">
+						<table class="w-full text-sm min-w-[540px]">
 							<thead class="text-[var(--color-muted)] text-xs">
 								<tr>
 									<th class="text-left p-3">Date</th>

@@ -1,4 +1,11 @@
 <script lang="ts">
+	import { page } from '$app/state';
+	const isStaff = $derived(
+		Boolean(
+			page.data.user &&
+				(page.data.user.role === 'super_admin' || page.data.user.role === 'staff')
+		)
+	);
 	const toc = [
 		{ href: '#setup', label: 'Setup before you start' },
 		{ href: '#dashboard', label: 'Open the workflow dashboard' },
@@ -74,10 +81,12 @@
 					This guide walks through every section of the workflow dashboard. It tells you what to set up, where to type each input,
 					what every dropdown option means, and what happens after you press run. Follow it from top to bottom for your first production.
 				</p>
-				<div class="mt-5 flex flex-wrap gap-2 text-xs">
-					<a href="/studio" class="px-4 py-2 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold">Open the workflow dashboard</a>
-					<a href="/studio#sources" class="px-4 py-2 rounded-xl glass hover:bg-white/5">Jump to sources</a>
-				</div>
+				{#if isStaff}
+					<div class="mt-5 flex flex-wrap gap-2 text-xs">
+						<a href="/studio" class="px-4 py-2 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold">Open the workflow dashboard</a>
+						<a href="/studio#sources" class="px-4 py-2 rounded-xl glass hover:bg-white/5">Jump to sources</a>
+					</div>
+				{/if}
 			</div>
 
 			<!-- SETUP -->
@@ -363,7 +372,9 @@
 					<div class="font-display font-semibold text-lg">Ready to try it?</div>
 					<p class="text-sm text-[var(--color-muted)] mt-1">Open the dashboard, check the sample sources and press run to see every step.</p>
 				</div>
-				<a href="/studio" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm sm:whitespace-nowrap text-center">Open workflow dashboard →</a>
+				{#if isStaff}
+					<a href="/studio" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm sm:whitespace-nowrap text-center">Open workflow dashboard →</a>
+				{/if}
 			</div>
 		</div>
 	</div>

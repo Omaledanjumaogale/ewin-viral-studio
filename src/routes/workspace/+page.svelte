@@ -18,6 +18,7 @@
 	const user = $derived((page.data.user as SessionUser | null) ?? null);
 	const token = $derived(page.data.sessionToken ?? '');
 	const isAdmin = $derived(user?.role === 'super_admin');
+	const isStaff = $derived(user?.role === 'staff' || user?.role === 'super_admin');
 	const isClient = $derived(user?.role === 'client');
 	const ewin = $derived((page.data as { ewin?: { available: boolean; platforms: { id: string; name: string; tagline: string; domain: string }[] } | null }).ewin ?? null);
 
@@ -125,7 +126,9 @@
 				<a href="/sell" class="px-4 py-2 rounded-lg glass text-sm hover:bg-white/5">Seller workspace</a>
 			{/if}
 			<a href="/withdraw" class="px-4 py-2 rounded-lg glass text-sm hover:bg-white/5">Wallet &amp; withdrawals</a>
-			<a href="/studio" class="px-4 py-2 rounded-lg glass text-sm hover:bg-white/5">Production studio</a>
+			{#if isStaff}
+				<a href="/studio" class="px-4 py-2 rounded-lg glass text-sm hover:bg-white/5">E-WIN production studio</a>
+			{/if}
 		</div>
 	</div>
 

@@ -1,6 +1,14 @@
 <script lang="ts">
 	import Scene3D from '#lib/components/Scene3D.svelte';
 	import { franchisesList } from '#lib/state.svelte';
+	import { page } from '$app/state';
+
+	const isStaff = $derived(
+		Boolean(
+			page.data.user &&
+				(page.data.user.role === 'super_admin' || page.data.user.role === 'staff')
+		)
+	);
 
 	const steps = [
 		{ n: '01', title: 'Add your source', text: 'Upload a video, audio, image or transcript, or register a permitted link. We read the real metadata, poster frame, waveform and text.' },
@@ -62,9 +70,11 @@
 				start to finish on one screen.
 			</p>
 			<div class="mt-8 flex flex-wrap gap-3">
-				<a href="/studio" class="px-6 py-3 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm shadow-lg shadow-green-500/20 hover:opacity-90">
-					Open the production dashboard →
-				</a>
+				{#if isStaff}
+					<a href="/studio" class="px-6 py-3 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm shadow-lg shadow-green-500/20 hover:opacity-90">
+						Open the production dashboard →
+					</a>
+				{/if}
 				<a href="/guide" class="px-6 py-3 rounded-xl glass text-sm hover:bg-white/5">See how every section works</a>
 			</div>
 			<div class="mt-8 flex flex-wrap gap-2 text-xs">
@@ -137,7 +147,9 @@
 					</div>
 				{/each}
 			</div>
-			<a href="/studio#run" class="inline-flex mt-6 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm hover:opacity-90">Run a production</a>
+			{#if isStaff}
+				<a href="/studio#run" class="inline-flex mt-6 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm hover:opacity-90">Run a production</a>
+			{/if}
 		</div>
 		<figure class="glass rounded-2xl p-3 sm:p-4">
 			<img
@@ -185,7 +197,9 @@
 			<div class="p-3.5 rounded-xl glass"><div class="font-medium">SRT &amp; VTT captions</div><div class="text-xs text-[var(--color-muted)] mt-1">Timed to the selected duration.</div></div>
 			<div class="p-3.5 rounded-xl glass"><div class="font-medium">Markdown copy pack</div><div class="text-xs text-[var(--color-muted)] mt-1">Titles, description, hashtags, hooks and sources.</div></div>
 		</div>
-		<a href="/studio#outputs" class="inline-flex mt-6 text-sm text-[#36D65C] hover:underline">See the outputs section →</a>
+		{#if isStaff}
+			<a href="/studio#outputs" class="inline-flex mt-6 text-sm text-[#36D65C] hover:underline">See the outputs section →</a>
+		{/if}
 	</div>
 </section>
 
@@ -215,7 +229,9 @@
 		</div>
 		<div class="mt-8 flex flex-wrap gap-3">
 			<a href="/guide" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm hover:opacity-90">Read the full how-to guide</a>
-			<a href="/studio#settings" class="px-5 py-2.5 rounded-xl glass text-sm hover:bg-white/5">Open production settings</a>
+			{#if isStaff}
+				<a href="/studio#settings" class="px-5 py-2.5 rounded-xl glass text-sm hover:bg-white/5">Open production settings</a>
+			{/if}
 		</div>
 	</div>
 </section>
@@ -270,7 +286,9 @@
 			<p class="text-sm text-[var(--color-muted)] mt-2 max-w-xl">Start with the sample sources to see the flow, then add your own file or link. Your first real source replaces the samples automatically.</p>
 		</div>
 		<div class="flex flex-wrap gap-3">
-			<a href="/studio" class="px-6 py-3 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm hover:opacity-90">Start producing →</a>
+			{#if isStaff}
+				<a href="/studio" class="px-6 py-3 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm hover:opacity-90">Start producing →</a>
+			{/if}
 			<a href="/guide" class="px-6 py-3 rounded-xl glass text-sm hover:bg-white/5">Read the guide</a>
 		</div>
 	</div>

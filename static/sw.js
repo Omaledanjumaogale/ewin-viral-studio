@@ -1,12 +1,12 @@
 /* E-WIN Viral Studio service worker: offline app shell, cached pages and images. */
-const VERSION = 'v4';
+const VERSION = 'v5';
 const CACHE_PREFIX = 'ewin-viral-studio-';
 const STATIC_CACHE = `${CACHE_PREFIX}static-${VERSION}`;
 const PAGES_CACHE = `${CACHE_PREFIX}pages-${VERSION}`;
 const IMAGES_CACHE = `${CACHE_PREFIX}images-${VERSION}`;
 const OFFLINE_URL = '/offline.html';
 const PRECACHE_STATIC = ['/offline.html', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png'];
-const PRECACHE_PAGES = ['/', '/studio', '/guide'];
+const PRECACHE_PAGES = ['/', '/studio', '/guide', '/marketplace'];
 
 self.addEventListener('install', (event) => {
 	event.waitUntil(
@@ -32,6 +32,31 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('message', (event) => {
 	if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
+});
+
+/* Focus an open tab or open the URL when a system popup is clicked. */
+self.addEventListener('notificationclick', (event) => {
+	event.notification.close();
+	const target = (event.notification.data && event.notification.data.url) || '/';
+	event.waitUntil(
+		(async () => {
+			const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+			for (const client of all) {
+				if ('focus' in client) {
+					if ('navigate' in client && target && client.url.indexOf(target) === -1) {
+						try {
+							await client.focus();
+						} catch {
+							// focus may fail in some browsers; still open the page below
+						}
+					} else {
+						return client.focus();
+					}
+				}
+			}
+			return self.clients.openWindow(target);
+		})()
+	);
 });
 
 function isCacheable(response) {

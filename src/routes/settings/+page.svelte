@@ -52,13 +52,13 @@
 			<div class="flex flex-wrap gap-2">
 				<a href="/workspace" class="px-4 py-2 rounded-lg glass text-sm hover:bg-white/5">My workspace</a>
 				{#if user.role === 'staff' || user.role === 'super_admin'}
-					<a href="/studio" class="px-4 py-2 rounded-lg glass text-sm hover:bg-white/5">E-WIN studio"</a>
+					<a href="/studio" class="px-4 py-2 rounded-lg glass text-sm hover:bg-white/5">E-WIN workspace</a>
 				{/if}
 				{#if user.role === 'super_admin'}
-						<a href="/admin" class="px-4 py-2 rounded-lg glass text-sm hover:bg-white/5">Admin console</a>
+					<a href="/admin" class="px-4 py-2 rounded-lg glass text-sm hover:bg-white/5">Admin console</a>
 				{/if}
 				{#if user.role !== 'client'}
-						<a href="/sell" class="px-4 py-2 rounded-lg glass text-sm hover:bg-white/5">Seller workspace</a>
+					<a href="/sell" class="px-4 py-2 rounded-lg glass text-sm hover:bg-white/5">Seller workspace</a>
 				{/if}
 			</div>
 		</div>

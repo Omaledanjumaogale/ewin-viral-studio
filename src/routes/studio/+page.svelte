@@ -38,6 +38,7 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 	import { runProduction, PIPELINES, pipelineChoices, resolvePipelineKey, describeSource } from '#lib/pipeline';
 	import { exportCampaignZip } from '#lib/export';
 	import { notify } from '#lib/notify.svelte';
+	import { theme, toggleTheme } from '#lib/theme.svelte';
 
 	const sections = [
 		{ id: 'sources', n: '01', label: 'Sources' },
@@ -58,10 +59,9 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 	const exampleCtas = ['Learn more at ewinproject.org', 'Start your free E-WIN skill check', 'Join the E-WIN community today'];
 
 	const pipelineEmoji: Record<string, string> = { A: '🌀', B: '📹', C: '📊', D: '🧪', E: '🎤', F: '📽️', G: '🖼️' };
-	let lightMode = $state(false);
+	const lightMode = $derived(theme.light);
 
 	onMount(() => {
-		lightMode = document.documentElement.classList.contains('light');
 		const ewinPlatform = new URL(window.location.href).searchParams.get('ewinPlatform');
 		if (ewinPlatform) {
 			void (async () => {
@@ -79,20 +79,6 @@ import PosterPreview from '#lib/components/PosterPreview.svelte';
 			})();
 		}
 	});
-
-	function toggleTheme() {
-		lightMode = !lightMode;
-		document.documentElement.classList.toggle('light', lightMode);
-		document.documentElement.classList.remove('dark');
-		const meta = document.querySelector('meta[name="theme-color"]');
-		if (meta) meta.setAttribute('content', lightMode ? '#F2F8F4' : '#07110C');
-		try {
-			localStorage.setItem('lightMode', lightMode ? 'true' : 'false');
-			localStorage.removeItem('darkMode');
-		} catch {
-			// storage may be blocked; the theme still changes for this visit
-		}
-	}
 
 	const rightsOptions: Source['rights'][] = ['cleared', 'pending_review', 'restricted', 'unknown', 'expired'];
 	const rightsColor: Record<string, string> = {

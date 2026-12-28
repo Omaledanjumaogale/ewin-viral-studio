@@ -6,24 +6,18 @@
 	import { page } from '$app/state';
 	import { setupConvex } from 'convex-svelte';
 	import { hydrate } from '#lib/state.svelte';
+	import { clearSession } from '#lib/marketplace';
 	import NotificationCenter from '#lib/components/NotificationCenter.svelte';
 	import { notifier, initNotify, requestNotificationPermission, notify } from '#lib/notify.svelte';
 	import { pwa, initPwa, promptInstall } from '#lib/pwa.svelte';
+	import { theme, initTheme, toggleTheme } from '#lib/theme.svelte';
 	import { CONVEX_URL } from '#lib/config';
 
 	setupConvex(CONVEX_URL);
 	let { children } = $props();
 
 	onMount(() => {
-		try {
-			const saved = localStorage.getItem('lightMode');
-			document.documentElement.classList.remove('dark');
-			if (saved === 'true' || (saved === null && localStorage.getItem('darkMode') === 'true')) {
-				document.documentElement.classList.add('light');
-			}
-		} catch {
-			// storage may be blocked; keep the default theme
-		}
+		initTheme();
 		initNotify();
 		initPwa();
 		hydrate();
@@ -39,6 +33,7 @@
 	const homeLink = $derived(currentUser ? (currentUser.role === 'super_admin' ? '/admin' : currentUser.role === 'staff' ? '/studio' : '/workspace') : '/login');
 	const homeLabel = $derived(currentUser ? (currentUser.role === 'super_admin' ? 'Admin console' : currentUser.role === 'staff' ? 'E-WIN workspace' : 'My workspace') : 'Sign in');
 	const isMarketing = $derived(path === '/' || path === '/guide');
+	const isStaffUser = $derived(currentUser?.role === 'super_admin' || currentUser?.role === 'staff');
 
 	const appNav = [
 		{ href: '/', label: 'Home', icon: '⌂' },
@@ -46,13 +41,14 @@
 		{ href: '/marketplace', label: 'Marketplace', icon: '◈' },
 		{ href: '/sell', label: 'Seller workspace', icon: '✦' },
 		{ href: '/workspace', label: 'My workspace', icon: '◎' },
+		{ href: '/settings', label: 'Settings', icon: '⚙' },
 		{ href: '/guide', label: 'How to use', icon: '?' },
 		{ href: '/admin', label: 'Administration', icon: '⛨' }
 	];
 	const visibleNav = $derived(appNav.filter((item) => {
 		if (item.href === '/studio') return currentUser?.role === 'super_admin' || currentUser?.role === 'staff';
 		if (item.href === '/admin') return currentUser?.role === 'super_admin';
-		if (item.href === '/sell' || item.href === '/workspace') return Boolean(currentUser);
+		if (item.href === '/sell' || item.href === '/workspace' || item.href === '/settings') return Boolean(currentUser);
 		return true;
 	}));
 
@@ -73,6 +69,7 @@
 		'/sell': 'Seller workspace',
 		'/withdraw': 'Wallet & withdrawals',
 		'/workspace': 'My workspace',
+		'/settings': 'Settings',
 		'/admin': 'Administration'
 	};
 	const pageTitle = $derived(pageTitles[path] ?? path.replace('/', '').replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()));
@@ -95,6 +92,28 @@
 		notify('info', 'Popups are not supported here', 'This browser has no system notifications. In-page popups still work.');
 	}
 </script>
+
+{#snippet themeButton(extraClass = '')}
+	<button
+		type="button"
+		class="p-2 rounded-lg glass hover:bg-white/10 text-[var(--color-muted)] hover:text-[#EAF5EE] shrink-0 {extraClass}"
+		aria-label={theme.light ? 'Switch to dark theme' : 'Switch to light theme'}
+		title={theme.light ? 'Switch to dark theme' : 'Switch to light theme'}
+		aria-pressed={theme.light}
+		onclick={toggleTheme}
+	>
+		{#if theme.light}
+			<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+				<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+			</svg>
+		{:else}
+			<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+				<circle cx="12" cy="12" r="4" />
+				<path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+			</svg>
+		{/if}
+	</button>
+{/snippet}
 
 {#snippet alertsButton(extraClass = '')}
 	<button
@@ -153,14 +172,21 @@
 					<a href="/" class="px-3 py-2 rounded-lg {path === '/' ? 'text-[#36D65C] bg-[#0B8F45]/20' : 'text-[var(--color-muted)] hover:text-[#EAF5EE]'}">Home</a>
 					<a href="/guide" class="px-3 py-2 rounded-lg {path === '/guide' ? 'text-[#36D65C] bg-[#0B8F45]/20' : 'text-[var(--color-muted)] hover:text-[#EAF5EE]'}">How to use</a>
 					<a href="/marketplace" class="px-3 py-2 rounded-lg text-[var(--color-muted)] hover:text-[#EAF5EE]">Marketplace</a>
-					<a href="/studio" class="px-3 py-2 rounded-lg text-[var(--color-muted)] hover:text-[#EAF5EE]">Workflow dashboard</a>
-					<a href="/admin" class="px-3 py-2 rounded-lg text-[var(--color-muted)] hover:text-[#EAF5EE]">Admin</a>
+					{#if currentUser?.role === 'super_admin' || currentUser?.role === 'staff'}
+						<a href="/studio" class="px-3 py-2 rounded-lg text-[var(--color-muted)] hover:text-[#EAF5EE]">E-WIN workspace</a>
+					{/if}
+					{#if currentUser?.role === 'super_admin'}
+						<a href="/admin" class="px-3 py-2 rounded-lg text-[var(--color-muted)] hover:text-[#EAF5EE]">Admin</a>
+					{/if}
 					<a href={homeLink} class="px-3 py-2 rounded-lg text-[var(--color-muted)] hover:text-[#EAF5EE]">{homeLabel}</a>
 				</nav>
 				<div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+					{@render themeButton()}
 					{@render alertsButton()}
 					{@render installButton('hidden sm:inline-flex')}
-					<a href="/studio" class="hidden sm:inline-flex px-4 py-2 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm hover:opacity-90">Open workflow</a>
+					{#if currentUser?.role === 'super_admin' || currentUser?.role === 'staff'}
+						<a href="/studio" class="hidden sm:inline-flex px-4 py-2 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm hover:opacity-90">Open E-WIN workspace</a>
+					{/if}
 					<button class="md:hidden p-2 rounded-lg glass text-[var(--color-muted)]" aria-label="Toggle menu" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>☰</button>
 				</div>
 			</div>
@@ -169,10 +195,15 @@
 					<a href="/" class="block px-3 py-2.5 rounded-lg text-sm text-[var(--color-muted)]" onclick={() => (menuOpen = false)}>Home</a>
 					<a href="/guide" class="block px-3 py-2.5 rounded-lg text-sm text-[var(--color-muted)]" onclick={() => (menuOpen = false)}>How to use</a>
 					<a href="/marketplace" class="block px-3 py-2.5 rounded-lg text-sm text-[var(--color-muted)]" onclick={() => (menuOpen = false)}>Marketplace</a>
-					<a href="/studio" class="block px-3 py-2.5 rounded-lg text-sm text-[#36D65C]" onclick={() => (menuOpen = false)}>Workflow dashboard</a>
+					{#if currentUser?.role === 'super_admin' || currentUser?.role === 'staff'}
+						<a href="/studio" class="block px-3 py-2.5 rounded-lg text-sm text-[#36D65C]" onclick={() => (menuOpen = false)}>E-WIN workspace</a>
+					{/if}
+					{#if currentUser?.role === 'super_admin'}
+						<a href="/admin" class="block px-3 py-2.5 rounded-lg text-sm text-[var(--color-muted)]" onclick={() => (menuOpen = false)}>Administration</a>
+					{/if}
 					<a href={homeLink} class="block px-3 py-2.5 rounded-lg text-sm text-[#36D65C]" onclick={() => (menuOpen = false)}>{homeLabel}</a>
-					<a href="/admin" class="block px-3 py-2.5 rounded-lg text-sm text-[var(--color-muted)]" onclick={() => (menuOpen = false)}>Administration</a>
 					<div class="pt-2 flex flex-wrap gap-2">
+						<button type="button" onclick={() => { menuOpen = false; toggleTheme(); }} class="px-4 py-2 rounded-xl glass text-sm text-[#EAF5EE]">{theme.light ? 'Dark theme' : 'Light theme'}</button>
 						{#if !pwa.installed && (pwa.installAvailable || pwa.iosHint)}
 							<button type="button" onclick={() => { menuOpen = false; void promptInstall(); }} class="px-4 py-2 rounded-xl glass text-sm text-[#EAF5EE]">Install app</button>
 						{/if}
@@ -196,8 +227,6 @@
 					<a href="/" class="hover:text-[#36D65C]">Home</a>
 					<a href="/guide" class="hover:text-[#36D65C]">How to use</a>
 					<a href="/marketplace" class="hover:text-[#36D65C]">Marketplace</a>
-					<a href="/studio" class="hover:text-[#36D65C]">Workflow dashboard</a>
-					<a href="/admin" class="hover:text-[#36D65C]">Administration</a>
 					<a href="https://ewinproject.org" target="_blank" rel="noreferrer" class="hover:text-[#36D65C]">ewinproject.org</a>
 				</div>
 			</div>
@@ -213,6 +242,15 @@
 					<span class="block text-xs text-[var(--color-muted)]">E-WIN Creator OS</span>
 				</span>
 			</a>
+			{#if isStaffUser}
+				<div class="px-3 pb-2">
+					<div class="text-[11px] uppercase tracking-widest text-[var(--color-muted)] mb-2 px-2">Workspace</div>
+					<div class="flex gap-1 p-1 rounded-lg bg-white/5 border border-[var(--color-line)]">
+						<a href="/studio" class="flex-1 text-center px-2 py-1.5 rounded-md text-xs font-medium transition {path.startsWith('/studio') ? 'bg-[#0B8F45]/40 text-[#36D65C]' : 'text-[var(--color-muted)] hover:text-[#EAF5EE]'}">E-WIN</a>
+						<a href="/workspace" class="flex-1 text-center px-2 py-1.5 rounded-md text-xs font-medium transition {path.startsWith('/workspace') ? 'bg-[#0B8F45]/40 text-[#36D65C]' : 'text-[var(--color-muted)] hover:text-[#EAF5EE]'}">Creator</a>
+					</div>
+				</div>
+			{/if}
 			<nav class="px-3 space-y-1" aria-label="Main navigation">
 				{#each visibleNav as item}
 					<a
@@ -227,15 +265,24 @@
 					</a>
 				{/each}
 			</nav>
-			<div class="px-5 pt-6 pb-2 text-[11px] uppercase tracking-widest text-[var(--color-muted)]">One-screen workflow</div>
-			<nav class="flex-1 px-3 space-y-1 overflow-y-auto scrollbar-thin" aria-label="Workflow sections">
-				{#each workflowSections as sec}
-					<a href="/studio#{sec.id}" class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-[var(--color-muted)] hover:text-[#EAF5EE] hover:bg-white/5">
-						<span class="font-mono text-[11px] text-[#36D65C] w-5">{sec.n}</span>
-						<span>{sec.label}</span>
-					</a>
-				{/each}
-			</nav>
+			{#if isStaffUser}
+				<div class="px-5 pt-6 pb-2 text-[11px] uppercase tracking-widest text-[var(--color-muted)]">E-WIN workflow</div>
+				<nav class="flex-1 px-3 space-y-1 overflow-y-auto scrollbar-thin" aria-label="Workflow sections">
+					{#each workflowSections as sec}
+						<a href="/studio#{sec.id}" class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-[var(--color-muted)] hover:text-[#EAF5EE] hover:bg-white/5">
+							<span class="font-mono text-[11px] text-[#36D65C] w-5">{sec.n}</span>
+							<span>{sec.label}</span>
+						</a>
+					{/each}
+				</nav>
+			{:else}
+				<div class="flex-1"></div>
+			{/if}
+			{#if currentUser}
+				<div class="px-3 pb-2">
+					<button type="button" onclick={() => { clearSession(); window.location.href = '/'; }} class="w-full px-3 py-2 rounded-lg glass text-sm text-[var(--color-muted)] hover:text-[#EAF5EE] hover:bg-white/5 text-left">Sign out</button>
+				</div>
+			{/if}
 			<div class="p-4 m-3 rounded-xl glass text-xs text-[var(--color-muted)]">
 				<div class="font-medium text-[#EAF5EE] mb-1">Local-first workspace</div>
 				<div>Files stay in this browser. Sample records are replaced by your real data.</div>
@@ -245,6 +292,7 @@
 				{#if notifier.permission !== 'granted' && notifier.permission !== 'unsupported'}
 					<button type="button" onclick={alertsClick} class="mt-2 w-full px-3 py-1.5 rounded-lg glass text-xs text-[#EAF5EE]">Turn on popup alerts</button>
 				{/if}
+				<button type="button" onclick={toggleTheme} class="mt-2 w-full px-3 py-1.5 rounded-lg glass text-xs text-[#EAF5EE]">{theme.light ? 'Dark theme' : 'Light theme'}</button>
 			</div>
 		</aside>
 
@@ -254,6 +302,7 @@
 				<span class="font-display font-semibold truncate">Viral Studio</span>
 			</a>
 			<div class="flex items-center gap-1.5 shrink-0">
+				{@render themeButton()}
 				{@render alertsButton()}
 				{@render installButton()}
 				<button class="p-2 rounded-lg glass text-[var(--color-muted)]" aria-label="Toggle navigation" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>☰</button>
@@ -267,6 +316,15 @@
 					<span class="font-display font-semibold">Menu</span>
 					<button class="px-3 py-2 text-[var(--color-muted)]" aria-label="Close navigation" onclick={() => (menuOpen = false)}>✕</button>
 				</div>
+				{#if isStaffUser}
+					<div class="mb-3">
+						<div class="text-[11px] uppercase tracking-widest text-[var(--color-muted)] mb-2 px-2">Workspace</div>
+						<div class="flex gap-1 p-1 rounded-lg bg-white/5 border border-[var(--color-line)]">
+							<a href="/studio" class="flex-1 text-center px-2 py-1.5 rounded-md text-xs font-medium {path.startsWith('/studio') ? 'bg-[#0B8F45]/40 text-[#36D65C]' : 'text-[var(--color-muted)]'}" onclick={() => (menuOpen = false)}>E-WIN</a>
+							<a href="/workspace" class="flex-1 text-center px-2 py-1.5 rounded-md text-xs font-medium {path.startsWith('/workspace') ? 'bg-[#0B8F45]/40 text-[#36D65C]' : 'text-[var(--color-muted)]'}" onclick={() => (menuOpen = false)}>Creator</a>
+						</div>
+					</div>
+				{/if}
 				<nav class="space-y-1" aria-label="Mobile main navigation">
 					{#each visibleNav as item}
 						<a href={item.href} class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-[var(--color-muted)] hover:text-[#EAF5EE] hover:bg-white/5" onclick={() => (menuOpen = false)}>
@@ -274,20 +332,26 @@
 						</a>
 					{/each}
 				</nav>
-				<div class="px-3 pt-5 pb-2 text-[11px] uppercase tracking-widest text-[var(--color-muted)]">Workflow sections</div>
-				<nav class="space-y-1" aria-label="Mobile workflow sections">
-					{#each workflowSections as sec}
-						<a href="/studio#{sec.id}" class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-[var(--color-muted)] hover:text-[#EAF5EE] hover:bg-white/5" onclick={() => (menuOpen = false)}>
-							<span class="font-mono text-[11px] text-[#36D65C] w-5">{sec.n}</span><span>{sec.label}</span>
-						</a>
-					{/each}
-				</nav>
+				{#if isStaffUser}
+					<div class="px-3 pt-5 pb-2 text-[11px] uppercase tracking-widest text-[var(--color-muted)]">E-WIN workflow</div>
+					<nav class="space-y-1" aria-label="Mobile workflow sections">
+						{#each workflowSections as sec}
+							<a href="/studio#{sec.id}" class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-[var(--color-muted)] hover:text-[#EAF5EE] hover:bg-white/5" onclick={() => (menuOpen = false)}>
+								<span class="font-mono text-[11px] text-[#36D65C] w-5">{sec.n}</span><span>{sec.label}</span>
+							</a>
+						{/each}
+					</nav>
+				{/if}
 				<div class="mt-5 space-y-2">
 					{#if !pwa.installed && (pwa.installAvailable || pwa.iosHint)}
 						<button type="button" onclick={() => { menuOpen = false; void promptInstall(); }} class="w-full px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm">Install app</button>
 					{/if}
 					{#if notifier.permission !== 'granted' && notifier.permission !== 'unsupported'}
 						<button type="button" onclick={() => { menuOpen = false; void alertsClick(); }} class="w-full px-4 py-2.5 rounded-xl glass text-sm text-[#EAF5EE]">Turn on popup alerts</button>
+					{/if}
+					<button type="button" onclick={() => { toggleTheme(); }} class="w-full px-4 py-2.5 rounded-xl glass text-sm text-[#EAF5EE]">{theme.light ? 'Dark theme' : 'Light theme'}</button>
+					{#if currentUser}
+						<button type="button" onclick={() => { menuOpen = false; clearSession(); window.location.href = '/'; }} class="w-full px-4 py-2.5 rounded-xl glass text-sm text-red-200">Sign out</button>
 					{/if}
 				</div>
 			</div>
@@ -300,10 +364,13 @@
 					<div class="font-display font-semibold text-lg">{pageTitle}</div>
 				</div>
 				<div class="flex items-center gap-2">
+					{@render themeButton()}
 					{@render alertsButton()}
 					{@render installButton()}
 					<a href="/guide" class="px-4 py-2 rounded-lg glass text-sm hover:bg-white/5">How to use</a>
-					<a href="/studio#outputs" class="px-4 py-2 rounded-lg bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm hover:opacity-90">Download outputs</a>
+					{#if isStaffUser}
+						<a href="/studio#outputs" class="px-4 py-2 rounded-lg bg-gradient-to-r from-[#0B8F45] to-[#36D65C] text-[#07110C] font-semibold text-sm hover:opacity-90">Download outputs</a>
+					{/if}
 				</div>
 			</header>
 			<div class="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto">
