@@ -18,6 +18,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run check
       - run: npm run build
+      - name: Run unit tests
+        run: npm test
       - name: Run E2E and axe tests
         env:
           VITE_CONVEX_URL: https://clear-frog-565.eu-west-1.convex.cloud
