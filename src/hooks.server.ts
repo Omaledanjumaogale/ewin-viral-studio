@@ -47,10 +47,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	}
 	if (ewinWorkspacePaths.some((p) => path === p || path.startsWith(p + '/'))) {
 		if (!user) throw redirect(303, `/login?next=${encodeURIComponent(path)}`);
-		const role = user.role === 'super_admin' || user.email.trim().toLowerCase() === 'omaledanjumaogale@gmail.com'
-			? 'super_admin'
-			: user.role;
-		if (role !== 'super_admin' && role !== 'staff') throw redirect(303, '/workspace');
+		if (user.role !== 'super_admin' && user.role !== 'staff') throw redirect(303, '/workspace');
 	}
 
 	return resolve(event);
